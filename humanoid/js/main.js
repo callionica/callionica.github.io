@@ -60,13 +60,16 @@ Object.keys(MODEL_PRESETS).forEach((name) => {
 function renderParamSliders() {
   paramSlidersEl.innerHTML = "";
   for (const def of PARAM_SCHEMA) {
-    const val = state.params[def.key];
+    const val = state.params[def.key] ?? def.default;
+    state.params[def.key] = val;
+    const decimals = def.step < 0.01 ? 3 : 2;
+
     const wrap = document.createElement("div");
     wrap.className = "control-group";
     wrap.innerHTML = `
       <label>
         <span>${def.label}</span>
-        <span id="val-${def.key}">${Number(val).toFixed(2)}</span>
+        <span id="val-${def.key}">${Number(val).toFixed(decimals)}</span>
       </label>
       <input type="range" id="param-${def.key}" min="${def.min}" max="${def.max}" step="${def.step}" value="${val}" />
     `;
@@ -75,7 +78,7 @@ function renderParamSliders() {
     const input = wrap.querySelector("input");
     input.addEventListener("input", () => {
       state.params[def.key] = parseFloat(input.value);
-      document.getElementById(`val-${def.key}`).textContent = state.params[def.key].toFixed(2);
+      document.getElementById(`val-${def.key}`).textContent = state.params[def.key].toFixed(decimals);
       builder.build(state.params, state.pose);
     });
   }
@@ -119,7 +122,8 @@ function renderJointSliders() {
   const axes = ["X (Pitch)", "Y (Yaw)", "Z (Roll)"];
 
   for (const bone of BONE_NAMES) {
-    const angles = state.pose[bone] || [0, 0, 0];
+    if (!state.pose[bone]) state.pose[bone] = [0, 0, 0];
+    const angles = state.pose[bone];
     const card = document.createElement("div");
     card.className = "joint-card";
     card.innerHTML = `<div class="joint-card-title">${bone}</div>`;
@@ -269,7 +273,12 @@ document.getElementById("import-json-input").addEventListener("change", async (e
   try {
     const data = JSON.parse(await file.text());
     if (data.params) state.params = { ...state.params, ...data.params };
-    if (data.presetName) state.presetName = data.presetName;
+    if (data.presetName) {
+      state.presetName = data.presetName;
+      if (MODEL_PRESETS[state.presetName]) {
+        presetSelect.value = state.presetName;
+      }
+    }
     if (data.customPoses) {
       state.customPoses = { ...state.customPoses, ...data.customPoses };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.customPoses));
@@ -303,10 +312,12 @@ document.getElementById("import-json-input").addEventListener("change", async (e
 });
 
 document.getElementById("export-glb-btn").addEventListener("click", () => {
-  // Always export the humanoid character (even if a temporary proxy is currently shown)
   const wasProxy = state.proxyMode !== "humanoid";
   if (wasProxy) builder.setProxyMode("humanoid");
-  exportSceneGLB(builder.humanoidGroup, `humanoid-${state.presetName.toLowerCase().replace(/\s+/g, "-")}.glb`);
+  exportSceneGLB(
+    builder.humanoidGroup,
+    `humanoid-${state.presetName.toLowerCase().replace(/\s+/g, "-")}.glb`
+  );
   if (wasProxy) builder.setProxyMode(state.proxyMode);
 });
 
