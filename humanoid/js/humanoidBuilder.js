@@ -1,8 +1,7 @@
 import * as THREE from "three";
 
 /**
- * Generates a closed, smoothly shaded lofted BufferGeometry from an array of cross-section rings.
- * Each ring: { y, rx, rz, offsetX?, offsetZ?, frontBulge?, backBulge? }
+ * Generates a closed, outward-facing lofted BufferGeometry from cross-section rings.
  */
 function createLoftedGeometry(rings, radialSegments = 24) {
   const positions = [];
@@ -24,12 +23,11 @@ function createLoftedGeometry(rings, radialSegments = 24) {
       const u = j / radialSegments;
       const theta = u * Math.PI * 2;
       const cosT = Math.cos(theta); // X axis (left/right)
-      const sinT = Math.sin(theta); // Z axis (+Z is front, -Z is back)
+      const sinT = Math.sin(theta); // Z axis (+Z front, -Z back)
 
       let x = cosT * r.rx + ox;
       let z = sinT * r.rz + oz;
 
-      // Directional anatomical shaping (+Z anterior, -Z posterior)
       if (sinT > 0 && frontBulge !== 0) {
         z += Math.pow(sinT, 1.6) * frontBulge;
       } else if (sinT < 0 && backBulge !== 0) {
@@ -41,6 +39,7 @@ function createLoftedGeometry(rings, radialSegments = 24) {
     }
   }
 
+  // Outward-facing counter-clockwise winding
   for (let i = 0; i < ringCount - 1; i++) {
     for (let j = 0; j < radialSegments; j++) {
       const a = i * cols + j;
@@ -48,28 +47,28 @@ function createLoftedGeometry(rings, radialSegments = 24) {
       const c = (i + 1) * cols + (j + 1);
       const d = i * cols + (j + 1);
 
-      indices.push(a, d, b);
-      indices.push(b, d, c);
+      indices.push(a, b, d);
+      indices.push(b, c, d);
     }
   }
 
-  // Bottom cap
+  // Bottom cap (facing -Y)
   const bottomCenterIdx = positions.length / 3;
   const r0 = rings[0];
   positions.push(r0.offsetX || 0, r0.y, r0.offsetZ || 0);
   uvs.push(0.5, 0);
   for (let j = 0; j < radialSegments; j++) {
-    indices.push(bottomCenterIdx, j + 1, j);
+    indices.push(bottomCenterIdx, j, j + 1);
   }
 
-  // Top cap
+  // Top cap (facing +Y)
   const topCenterIdx = positions.length / 3;
   const rTop = rings[ringCount - 1];
   const topStart = (ringCount - 1) * cols;
   positions.push(rTop.offsetX || 0, rTop.y, rTop.offsetZ || 0);
   uvs.push(0.5, 1);
   for (let j = 0; j < radialSegments; j++) {
-    indices.push(topCenterIdx, topStart + j, topStart + j + 1);
+    indices.push(topCenterIdx, topStart + j + 1, topStart + j);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -128,24 +127,23 @@ export class HumanoidBuilder {
     const {
       height, scale, headRatio, legRatio, armRatio,
       sex, muscularity, shoulderWidth, hipWidth,
-      skinHue, skinLightness
+      skinColor
     } = params;
 
-    const skinColor = `hsl(${skinHue}, ${36 + sex * 8}%, ${skinLightness}%)`;
     const shortsColor = `hsl(${215 - sex * 18}, 30%, 30%)`;
-    const skinMat = this.pipeline.createToonMaterial(skinColor);
+    const skinMat = this.pipeline.createToonMaterial(skinColor || "#d99b78");
     const outfitMat = this.pipeline.createToonMaterial(shortsColor);
 
-    // Exact proportions driven by total height
+    // Proportions driven directly by total height
     const H = height * scale;
     const headH = H * headRatio;
     const legH = H * legRatio;
     const armTotalLen = H * armRatio;
-    const neckH = headH * 0.36;
-    const torsoH = Math.max(H * 0.16, H - legH - headH - neckH);
+    const neckH = headH * 0.34;
+    const torsoH = Math.max(H * 0.08, H - legH - headH - neckH);
 
     const bulk = 0.74 + muscularity * 0.46;
-    const masc = sex; // 0 = feminine, 1 = masculine
+    const masc = sex;
     const fem = 1 - masc;
 
     // --- 1. HIPS / PELVIS ---
@@ -214,7 +212,7 @@ export class HumanoidBuilder {
     chest.add(neck);
     this.joints.Neck = neck;
 
-    const neckR = headH * (0.24 + masc * 0.04) * (0.88 + bulk * 0.18);
+    const neckR = Math.min(chestRx * 0.42, headH * (0.24 + masc * 0.04) * (0.88 + bulk * 0.18));
     const neckGeo = createLoftedGeometry([
       { y: -neckH * 0.15, rx: neckR * 1.28, rz: neckR * 1.22 },
       { y: neckH * 0.45,  rx: neckR * 0.98, rz: neckR * 1.00 },
@@ -234,12 +232,12 @@ export class HumanoidBuilder {
     const jawTaper = 0.72 + masc * 0.14;
 
     const headGeo = createLoftedGeometry([
-      { y: 0.0,           rx: headRx * 0.34 * jawTaper, rz: headRz * 0.36, offsetZ: headRz * 0.24, frontBulge: headRz * 0.14 }, // Chin
-      { y: headH * 0.14,  rx: headRx * 0.66 * jawTaper, rz: headRz * 0.70, offsetZ: headRz * 0.14, frontBulge: headRz * 0.12 }, // Jawline
-      { y: headH * 0.32,  rx: headRx * 0.86,            rz: headRz * 0.90, offsetZ: headRz * 0.04, frontBulge: headRz * 0.10 }, // Cheekbones
-      { y: headH * 0.54,  rx: headRx * 0.98,            rz: headRz * 1.00, offsetZ: -headRz * 0.02, frontBulge: headRz * 0.08 }, // Brow
-      { y: headH * 0.78,  rx: headRx * 0.95,            rz: headRz * 0.98, offsetZ: -headRz * 0.04 }, // Upper cranium
-      { y: headH * 0.95,  rx: headRx * 0.64,            rz: headRz * 0.68, offsetZ: -headRz * 0.04 }, // Crown
+      { y: 0.0,           rx: headRx * 0.34 * jawTaper, rz: headRz * 0.36, offsetZ: headRz * 0.24, frontBulge: headRz * 0.14 },
+      { y: headH * 0.14,  rx: headRx * 0.66 * jawTaper, rz: headRz * 0.70, offsetZ: headRz * 0.14, frontBulge: headRz * 0.12 },
+      { y: headH * 0.32,  rx: headRx * 0.86,            rz: headRz * 0.90, offsetZ: headRz * 0.04, frontBulge: headRz * 0.10 },
+      { y: headH * 0.54,  rx: headRx * 0.98,            rz: headRz * 1.00, offsetZ: -headRz * 0.02, frontBulge: headRz * 0.08 },
+      { y: headH * 0.78,  rx: headRx * 0.95,            rz: headRz * 0.98, offsetZ: -headRz * 0.04 },
+      { y: headH * 0.95,  rx: headRx * 0.64,            rz: headRz * 0.68, offsetZ: -headRz * 0.04 },
       { y: headH * 1.00,  rx: headRx * 0.15,            rz: headRz * 0.15, offsetZ: -headRz * 0.04 }
     ], 28);
     head.add(this._makeOutlinedMesh(headGeo, skinMat, "HeadMesh"));
@@ -362,14 +360,14 @@ export class HumanoidBuilder {
       ], 22);
       calf.add(this._makeOutlinedMesh(calfGeo, skinMat, `${side}CalfMesh`));
 
-      // Anatomically tapered foot (heel -> arch -> ball -> toes)
+      // Anatomically tapered foot
       const footLen = H * 0.142;
       const footW = ankleR * 1.65;
       const footGeo = createLoftedGeometry([
-        { y: -footLen * 0.26, rx: footW * 0.68, rz: footH * 0.82, offsetZ: -footH * 0.12 }, // Heel
-        { y: footLen * 0.15,  rx: footW * 0.64, rz: footH * 0.65, offsetZ: -footH * 0.22 }, // Arch
-        { y: footLen * 0.48,  rx: footW * 0.88, rz: footH * 0.56, offsetZ: -footH * 0.34 }, // Ball
-        { y: footLen * 0.74,  rx: footW * 0.72, rz: footH * 0.38, offsetZ: -footH * 0.52 }  // Toes
+        { y: -footLen * 0.26, rx: footW * 0.68, rz: footH * 0.82, offsetZ: -footH * 0.12 },
+        { y: footLen * 0.15,  rx: footW * 0.64, rz: footH * 0.65, offsetZ: -footH * 0.22 },
+        { y: footLen * 0.48,  rx: footW * 0.88, rz: footH * 0.56, offsetZ: -footH * 0.34 },
+        { y: footLen * 0.74,  rx: footW * 0.72, rz: footH * 0.38, offsetZ: -footH * 0.52 }
       ], 18);
       footGeo.rotateX(Math.PI / 2);
       footGeo.translate(0, -calfLen - footH * 0.25, 0);
@@ -397,7 +395,6 @@ export class HumanoidBuilder {
       );
     }
 
-    // Ground the lowest point of the posed humanoid onto y = 0
     this.humanoidGroup.position.y = 0;
     this.humanoidGroup.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(this.humanoidGroup);

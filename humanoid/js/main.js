@@ -62,27 +62,47 @@ function renderParamSliders() {
   for (const def of PARAM_SCHEMA) {
     const val = state.params[def.key] ?? def.default;
     state.params[def.key] = val;
-    const decimals = def.step < 0.01 ? 3 : 2;
 
     const wrap = document.createElement("div");
     wrap.className = "control-group";
-    wrap.innerHTML = `
-      <label>
-        <span>${def.label}</span>
-        <span id="val-${def.key}">${Number(val).toFixed(decimals)}</span>
-      </label>
-      <input type="range" id="param-${def.key}" min="${def.min}" max="${def.max}" step="${def.step}" value="${val}" />
-    `;
-    paramSlidersEl.appendChild(wrap);
 
-    const input = wrap.querySelector("input");
-    input.addEventListener("input", () => {
-      state.params[def.key] = parseFloat(input.value);
-      document.getElementById(`val-${def.key}`).textContent = state.params[def.key].toFixed(decimals);
-      builder.build(state.params, state.pose);
-    });
+    if (def.type === "color") {
+      wrap.innerHTML = `
+        <label>
+          <span>${def.label}</span>
+          <span id="val-${def.key}">${val}</span>
+        </label>
+        <input type="color" id="param-${def.key}" value="${val}" style="width:100%; height:30px; border:1px solid #323846; border-radius:6px; background:#121418; cursor:pointer;" />
+      `;
+      paramSlidersEl.appendChild(wrap);
+
+      const input = wrap.querySelector("input");
+      input.addEventListener("input", () => {
+        state.params[def.key] = input.value;
+        document.getElementById(`val-${def.key}`).textContent = input.value;
+        builder.build(state.params, state.pose);
+      });
+    } else {
+      const decimals = def.step < 0.01 ? 3 : 2;
+      wrap.innerHTML = `
+        <label>
+          <span>${def.label}</span>
+          <span id="val-${def.key}">${Number(val).toFixed(decimals)}</span>
+        </label>
+        <input type="range" id="param-${def.key}" min="${def.min}" max="${def.max}" step="${def.step}" value="${val}" />
+      `;
+      paramSlidersEl.appendChild(wrap);
+
+      const input = wrap.querySelector("input");
+      input.addEventListener("input", () => {
+        state.params[def.key] = parseFloat(input.value);
+        document.getElementById(`val-${def.key}`).textContent = state.params[def.key].toFixed(decimals);
+        builder.build(state.params, state.pose);
+      });
+    }
   }
 }
+
 
 presetSelect.addEventListener("change", () => {
   state.presetName = presetSelect.value;
