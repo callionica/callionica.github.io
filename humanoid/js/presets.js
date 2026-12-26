@@ -1,9 +1,9 @@
 export const PARAM_SCHEMA = [
-  { key: "height", label: "Total Height (m)", min: 1.0, max: 2.5, step: 0.01, default: 1.80 },
+  { key: "shoulderHeight", label: "Height to Shoulder (m)", min: 0.7, max: 2.2, step: 0.01, default: 1.48 },
   { key: "scale", label: "Viewport Scale", min: 0.6, max: 1.6, step: 0.02, default: 1.0 },
-  { key: "headRatio", label: "Head / Total Height", min: 0.1, max: 1.0, step: 0.01, default: 0.13 },
-  { key: "legRatio", label: "Legs / Body Height (Excl. Head)", min: 0.1, max: 1.0, step: 0.01, default: 0.56 },
-  { key: "armRatio", label: "Arms / Total Height", min: 0.1, max: 1.0, step: 0.01, default: 0.34 },
+  { key: "headRatio", label: "Head / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.16 },
+  { key: "legRatio", label: "Legs / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.59 },
+  { key: "armRatio", label: "Arms / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.42 },
   { key: "sex", label: "Sex (0 Fem - 1 Masc)", min: 0, max: 1, step: 0.02, default: 1.0 },
   { key: "muscularity", label: "Muscularity", min: 0.1, max: 1.5, step: 0.02, default: 0.60 },
   { key: "shoulderWidth", label: "Shoulder Width", min: 0.7, max: 1.6, step: 0.02, default: 1.08 },
@@ -17,11 +17,11 @@ export const PARAM_SCHEMA = [
 
 export const MODEL_PRESETS = {
   "Adult Man": {
-    height: 1.80,
+    shoulderHeight: 1.48,
     scale: 1.0,
-    headRatio: 0.13,
-    legRatio: 0.56,
-    armRatio: 0.34,
+    headRatio: 0.16,
+    legRatio: 0.59,
+    armRatio: 0.42,
     sex: 1.0,
     muscularity: 0.60,
     shoulderWidth: 1.08,
@@ -33,11 +33,11 @@ export const MODEL_PRESETS = {
     skinColor: "#d99b78"
   },
   "Adult Woman": {
-    height: 1.66,
+    shoulderHeight: 1.37,
     scale: 1.0,
-    headRatio: 0.13,
-    legRatio: 0.57,
-    armRatio: 0.33,
+    headRatio: 0.16,
+    legRatio: 0.60,
+    armRatio: 0.40,
     sex: 0.0,
     muscularity: 0.35,
     shoulderWidth: 0.88,
@@ -49,11 +49,11 @@ export const MODEL_PRESETS = {
     skinColor: "#e6b093"
   },
   "Hench Beast": {
-    height: 2.12,
+    shoulderHeight: 1.78,
     scale: 1.12,
-    headRatio: 0.11,
-    legRatio: 0.53,
-    armRatio: 0.37,
+    headRatio: 0.13,
+    legRatio: 0.55,
+    armRatio: 0.44,
     sex: 1.0,
     muscularity: 1.45,
     shoulderWidth: 1.46,
@@ -65,11 +65,11 @@ export const MODEL_PRESETS = {
     skinColor: "#c47d58"
   },
   "Roswell": {
-    height: 1.32,
+    shoulderHeight: 0.96,
     scale: 0.95,
-    headRatio: 0.22,
-    legRatio: 0.65,
-    armRatio: 0.42,
+    headRatio: 0.30,
+    legRatio: 0.68,
+    armRatio: 0.56,
     sex: 0.5,
     muscularity: 0.14,
     shoulderWidth: 0.74,

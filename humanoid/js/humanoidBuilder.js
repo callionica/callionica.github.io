@@ -125,7 +125,7 @@ export class HumanoidBuilder {
     this.joints = {};
 
     const {
-      height, scale, headRatio, legRatio, armRatio,
+      shoulderHeight, scale, headRatio, legRatio, armRatio,
       sex, muscularity, shoulderWidth, hipWidth,
       eyeYRatio, eyeSeparationRatio, eyeWidthRatio, mouthYRatio,
       skinColor
@@ -135,14 +135,13 @@ export class HumanoidBuilder {
     const skinMat = this.pipeline.createToonMaterial(skinColor || "#d99b78");
     const outfitMat = this.pipeline.createToonMaterial(shortsColor);
 
-    // Proportions driven by total height & body height (excluding head)
-    const H = height * scale;
-    const headH = H * headRatio;
-    const bodyH = Math.max(H * 0.05, H - headH);
-    const legH = bodyH * legRatio;
-    const armTotalLen = H * armRatio;
-    const neckH = Math.min(headH * 0.34, bodyH * 0.25);
-    const torsoH = Math.max(H * 0.05, bodyH - legH - neckH);
+    // Height to Shoulder (S) drives Head, Legs, Torso, and Arms
+    const S = (shoulderHeight ?? 1.48) * scale;
+    const headH = S * headRatio;
+    const legH = S * legRatio;
+    const armTotalLen = S * armRatio;
+    const torsoH = Math.max(S * 0.08, S - legH);
+    const neckH = headH * 0.34;
 
     const bulk = 0.74 + muscularity * 0.46;
     const masc = sex;
@@ -155,9 +154,9 @@ export class HumanoidBuilder {
     this.humanoidGroup.add(hips);
     this.joints.Hips = hips;
 
-    const pelvisH = torsoH * 0.26;
-    const hipRx = H * 0.088 * hipWidth * (1.06 - masc * 0.10) * (0.92 + bulk * 0.12);
-    const hipRz = H * 0.062 * (0.92 + bulk * 0.14);
+    const pelvisH = torsoH * 0.28;
+    const hipRx = S * 0.107 * hipWidth * (1.06 - masc * 0.10) * (0.92 + bulk * 0.12);
+    const hipRz = S * 0.075 * (0.92 + bulk * 0.14);
 
     const pelvisGeo = createLoftedGeometry([
       { y: -pelvisH * 0.42, rx: hipRx * 0.62, rz: hipRz * 0.72, backBulge: hipRz * 0.15 },
@@ -174,7 +173,7 @@ export class HumanoidBuilder {
     hips.add(spine);
     this.joints.Spine = spine;
 
-    const abdomenH = torsoH * 0.34;
+    const abdomenH = torsoH * 0.36;
     const waistRx = hipRx * (0.76 + masc * 0.13) * (0.90 + bulk * 0.14);
     const waistRz = hipRz * (0.82 + masc * 0.10) * (0.90 + bulk * 0.14);
 
@@ -193,10 +192,10 @@ export class HumanoidBuilder {
     spine.add(chest);
     this.joints.Chest = chest;
 
-    const chestH = torsoH * 0.46;
-    const chestRx = H * 0.098 * shoulderWidth * (0.90 + masc * 0.18) * (0.88 + bulk * 0.18);
-    const chestRz = H * 0.068 * (0.90 + bulk * 0.18);
-    const bustBulge = fem * H * 0.024 * (0.85 + bulk * 0.2) + masc * H * 0.012 * muscularity;
+    const chestH = torsoH * 0.52;
+    const chestRx = S * 0.119 * shoulderWidth * (0.90 + masc * 0.18) * (0.88 + bulk * 0.18);
+    const chestRz = S * 0.083 * (0.90 + bulk * 0.18);
+    const bustBulge = fem * S * 0.029 * (0.85 + bulk * 0.2) + masc * S * 0.015 * muscularity;
 
     const chestGeo = createLoftedGeometry([
       { y: -0.01,          rx: waistRx * 1.12, rz: waistRz * 1.06 },
@@ -284,7 +283,6 @@ export class HumanoidBuilder {
     for (const side of ["Left", "Right"]) {
       const sign = side === "Left" ? 1 : -1;
       const ex = sign * eyeHalfSep;
-      // Project onto the elliptical front contour at x = ex
       const normX = Math.min(0.92, Math.abs(ex) / Math.max(1e-4, eyeSample.rx));
       const sinT = Math.sqrt(Math.max(0.05, 1 - normX * normX));
       const ez = eyeSample.offsetZ + sinT * eyeSample.rz + Math.pow(sinT, 1.6) * eyeSample.frontBulge;
@@ -307,7 +305,6 @@ export class HumanoidBuilder {
       irisMesh.name = `${side}IrisMesh`;
       eyeGroup.add(irisMesh);
 
-      // Subtle brow ridge above eye
       const browGeo = new THREE.CapsuleGeometry(eyeHeight * 0.14, eyeWidth * 0.85, 4, 8);
       browGeo.rotateZ(Math.PI / 2 - sign * 0.08);
       browGeo.scale(1.0, 1.0, 0.55);
@@ -315,7 +312,7 @@ export class HumanoidBuilder {
       eyeGroup.add(this._makeOutlinedMesh(browGeo, browMat, `${side}BrowMesh`));
     }
 
-    // Nose bridge & tip (scales smoothly between eye level and mouth level)
+    // Nose bridge & tip
     const noseTopY = Math.max(mouthYRatio + 0.08, eyeYRatio);
     const noseBotY = mouthYRatio + (noseTopY - mouthYRatio) * 0.35;
     const noseSample = sampleHeadFront(noseBotY);
@@ -370,9 +367,9 @@ export class HumanoidBuilder {
       const foreLen = armTotalLen * 0.38;
       const handLen = armTotalLen * 0.16;
 
-      const deltR = H * 0.036 * bulk;
-      const elbowR = H * 0.025 * (0.85 + bulk * 0.25);
-      const wristR = H * 0.017 * (0.88 + bulk * 0.18);
+      const deltR = S * 0.044 * bulk;
+      const elbowR = S * 0.030 * (0.85 + bulk * 0.25);
+      const wristR = S * 0.021 * (0.88 + bulk * 0.18);
 
       const upperArm = new THREE.Group();
       upperArm.name = `${side}UpperArm`;
@@ -428,10 +425,10 @@ export class HumanoidBuilder {
       const calfLen = legH * 0.44;
       const footH = legH * 0.05;
 
-      const thighTopR = H * 0.056 * bulk * (1.03 - masc * 0.05);
-      const kneeR = H * 0.034 * (0.88 + bulk * 0.20);
-      const calfMaxR = H * 0.041 * bulk;
-      const ankleR = H * 0.023 * (0.90 + bulk * 0.14);
+      const thighTopR = S * 0.068 * bulk * (1.03 - masc * 0.05);
+      const kneeR = S * 0.041 * (0.88 + bulk * 0.20);
+      const calfMaxR = S * 0.050 * bulk;
+      const ankleR = S * 0.028 * (0.90 + bulk * 0.14);
 
       const thigh = new THREE.Group();
       thigh.name = `${side}Thigh`;
@@ -464,7 +461,7 @@ export class HumanoidBuilder {
       calf.add(this._makeOutlinedMesh(calfGeo, skinMat, `${side}CalfMesh`));
 
       // Anatomically tapered foot
-      const footLen = H * 0.142;
+      const footLen = S * 0.173;
       const footW = ankleR * 1.65;
       const footGeo = createLoftedGeometry([
         { y: -footLen * 0.26, rx: footW * 0.68, rz: footH * 0.82, offsetZ: -footH * 0.12 },
