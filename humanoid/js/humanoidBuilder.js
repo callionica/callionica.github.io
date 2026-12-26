@@ -127,7 +127,7 @@ export class HumanoidBuilder {
     this.joints = {};
 
     const {
-      shoulderHeight, scale, headRatio, legRatio, armRatio,
+      shoulderHeight, scale, headRatio, neckRatio, legRatio, armRatio,
       sex, muscularity, shoulderWidth, hipWidth,
       eyeYRatio, eyeSeparationRatio, eyeWidthRatio, mouthYRatio,
       skinColor
@@ -137,13 +137,13 @@ export class HumanoidBuilder {
     const skinMat = this.pipeline.createSurfaceMaterial(skinColor || "#d99b78", "skin");
     const outfitMat = this.pipeline.createSurfaceMaterial(shortsColor, "fabric");
 
-    // Height to Shoulder (S) drives Head, Legs, Torso, and Arms
+    // Height to Shoulder (S) independently drives Head, Neck, Legs, Torso, and Arms
     const S = (shoulderHeight ?? 1.48) * scale;
     const headH = S * headRatio;
+    const neckH = S * (neckRatio ?? 0.055);
     const legH = S * legRatio;
     const armTotalLen = S * armRatio;
     const torsoH = Math.max(S * 0.08, S - legH);
-    const neckH = headH * 0.34;
 
     const bulk = 0.74 + muscularity * 0.46;
     const masc = sex;
@@ -208,14 +208,14 @@ export class HumanoidBuilder {
     ], 28);
     chest.add(this._makeOutlinedMesh(chestGeo, skinMat, "ChestMesh"));
 
-    // --- 4. NECK ---
+    // --- 4. NECK (INDEPENDENT RATIO OF SHOULDER HEIGHT) ---
     const neck = new THREE.Group();
     neck.name = "Neck";
     neck.position.set(0, chestH * 0.96, -chestRz * 0.04);
     chest.add(neck);
     this.joints.Neck = neck;
 
-    const neckR = Math.min(chestRx * 0.42, headH * (0.24 + masc * 0.04) * (0.88 + bulk * 0.18));
+    const neckR = Math.min(chestRx * 0.44, S * (0.036 + masc * 0.007) * (0.86 + bulk * 0.20));
     const neckGeo = createLoftedGeometry([
       { y: -neckH * 0.15, rx: neckR * 1.28, rz: neckR * 1.22 },
       { y: neckH * 0.45,  rx: neckR * 0.98, rz: neckR * 1.00 },
