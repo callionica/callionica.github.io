@@ -127,6 +127,7 @@ export class HumanoidBuilder {
     const {
       height, scale, headRatio, legRatio, armRatio,
       sex, muscularity, shoulderWidth, hipWidth,
+      eyeYRatio, eyeSeparationRatio, eyeWidthRatio, mouthYRatio,
       skinColor
     } = params;
 
@@ -134,13 +135,14 @@ export class HumanoidBuilder {
     const skinMat = this.pipeline.createToonMaterial(skinColor || "#d99b78");
     const outfitMat = this.pipeline.createToonMaterial(shortsColor);
 
-    // Proportions driven directly by total height
+    // Proportions driven by total height & body height (excluding head)
     const H = height * scale;
     const headH = H * headRatio;
-    const legH = H * legRatio;
+    const bodyH = Math.max(H * 0.05, H - headH);
+    const legH = bodyH * legRatio;
     const armTotalLen = H * armRatio;
-    const neckH = headH * 0.34;
-    const torsoH = Math.max(H * 0.08, H - legH - headH - neckH);
+    const neckH = Math.min(headH * 0.34, bodyH * 0.25);
+    const torsoH = Math.max(H * 0.05, bodyH - legH - neckH);
 
     const bulk = 0.74 + muscularity * 0.46;
     const masc = sex;
@@ -220,7 +222,7 @@ export class HumanoidBuilder {
     ], 20);
     neck.add(this._makeOutlinedMesh(neckGeo, skinMat, "NeckMesh"));
 
-    // --- 5. HEAD (SCULPTED CRANIUM, JAW, NOSE & EARS) ---
+    // --- 5. HEAD (SCULPTED CRANIUM, JAW, EYES, NOSE, MOUTH & EARS) ---
     const head = new THREE.Group();
     head.name = "Head";
     head.position.set(0, neckH * 0.95, neckR * 0.08);
@@ -229,9 +231,10 @@ export class HumanoidBuilder {
 
     const headRx = headH * 0.36;
     const headRz = headH * 0.43;
+    const headW = headRx * 2;
     const jawTaper = 0.72 + masc * 0.14;
 
-    const headGeo = createLoftedGeometry([
+    const headRings = [
       { y: 0.0,           rx: headRx * 0.34 * jawTaper, rz: headRz * 0.36, offsetZ: headRz * 0.24, frontBulge: headRz * 0.14 },
       { y: headH * 0.14,  rx: headRx * 0.66 * jawTaper, rz: headRz * 0.70, offsetZ: headRz * 0.14, frontBulge: headRz * 0.12 },
       { y: headH * 0.32,  rx: headRx * 0.86,            rz: headRz * 0.90, offsetZ: headRz * 0.04, frontBulge: headRz * 0.10 },
@@ -239,17 +242,117 @@ export class HumanoidBuilder {
       { y: headH * 0.78,  rx: headRx * 0.95,            rz: headRz * 0.98, offsetZ: -headRz * 0.04 },
       { y: headH * 0.95,  rx: headRx * 0.64,            rz: headRz * 0.68, offsetZ: -headRz * 0.04 },
       { y: headH * 1.00,  rx: headRx * 0.15,            rz: headRz * 0.15, offsetZ: -headRz * 0.04 }
-    ], 28);
+    ];
+
+    const headGeo = createLoftedGeometry(headRings, 28);
     head.add(this._makeOutlinedMesh(headGeo, skinMat, "HeadMesh"));
 
-    // Nose bridge & tip
+    // Helper to sample approximate front surface radius & offsetZ at any vertical ratio t in [0..1]
+    const sampleHeadFront = (t) => {
+      const targetY = Math.max(0, Math.min(headH, t * headH));
+      let rLow = headRings[0];
+      let rHigh = headRings[headRings.length - 1];
+      for (let i = 0; i < headRings.length - 1; i++) {
+        if (targetY >= headRings[i].y && targetY <= headRings[i + 1].y) {
+          rLow = headRings[i];
+          rHigh = headRings[i + 1];
+          break;
+        }
+      }
+      const span = Math.max(1e-5, rHigh.y - rLow.y);
+      const alpha = (targetY - rLow.y) / span;
+      return {
+        y: targetY,
+        rx: THREE.MathUtils.lerp(rLow.rx, rHigh.rx, alpha),
+        rz: THREE.MathUtils.lerp(rLow.rz, rHigh.rz, alpha),
+        offsetZ: THREE.MathUtils.lerp(rLow.offsetZ || 0, rHigh.offsetZ || 0, alpha),
+        frontBulge: THREE.MathUtils.lerp(rLow.frontBulge || 0, rHigh.frontBulge || 0, alpha)
+      };
+    };
+
+    // Eyes (sclera + dark iris + brow)
+    const eyeYPos = headH * eyeYRatio;
+    const eyeHalfSep = (headW * eyeSeparationRatio) * 0.5;
+    const eyeWidth = headW * eyeWidthRatio;
+    const eyeHeight = eyeWidth * (0.58 + (1 - masc) * 0.08);
+    const eyeSample = sampleHeadFront(eyeYRatio);
+
+    const scleraMat = this.pipeline.createToonMaterial("#f5f7fa");
+    const irisMat = this.pipeline.createToonMaterial("#1b222c");
+    const browMat = this.pipeline.createToonMaterial("#241c18");
+
+    for (const side of ["Left", "Right"]) {
+      const sign = side === "Left" ? 1 : -1;
+      const ex = sign * eyeHalfSep;
+      // Project onto the elliptical front contour at x = ex
+      const normX = Math.min(0.92, Math.abs(ex) / Math.max(1e-4, eyeSample.rx));
+      const sinT = Math.sqrt(Math.max(0.05, 1 - normX * normX));
+      const ez = eyeSample.offsetZ + sinT * eyeSample.rz + Math.pow(sinT, 1.6) * eyeSample.frontBulge;
+      const yawAngle = Math.atan2(ex, Math.max(1e-4, eyeSample.rz));
+
+      const eyeGroup = new THREE.Group();
+      eyeGroup.name = `${side}Eye`;
+      eyeGroup.position.set(ex, eyeYPos, ez * 0.96);
+      eyeGroup.rotation.y = yawAngle * 0.65;
+      head.add(eyeGroup);
+
+      const scleraGeo = new THREE.SphereGeometry(eyeWidth * 0.5, 16, 14);
+      scleraGeo.scale(1.0, eyeHeight / Math.max(1e-4, eyeWidth), 0.45);
+      eyeGroup.add(this._makeOutlinedMesh(scleraGeo, scleraMat, `${side}ScleraMesh`));
+
+      const irisGeo = new THREE.SphereGeometry(eyeHeight * 0.46, 14, 12);
+      irisGeo.scale(0.95, 1.0, 0.35);
+      irisGeo.translate(0, 0, eyeWidth * 0.17);
+      const irisMesh = new THREE.Mesh(irisGeo, irisMat);
+      irisMesh.name = `${side}IrisMesh`;
+      eyeGroup.add(irisMesh);
+
+      // Subtle brow ridge above eye
+      const browGeo = new THREE.CapsuleGeometry(eyeHeight * 0.14, eyeWidth * 0.85, 4, 8);
+      browGeo.rotateZ(Math.PI / 2 - sign * 0.08);
+      browGeo.scale(1.0, 1.0, 0.55);
+      browGeo.translate(0, eyeHeight * 0.72, eyeWidth * 0.12);
+      eyeGroup.add(this._makeOutlinedMesh(browGeo, browMat, `${side}BrowMesh`));
+    }
+
+    // Nose bridge & tip (scales smoothly between eye level and mouth level)
+    const noseTopY = Math.max(mouthYRatio + 0.08, eyeYRatio);
+    const noseBotY = mouthYRatio + (noseTopY - mouthYRatio) * 0.35;
+    const noseSample = sampleHeadFront(noseBotY);
+    const noseBaseZ = noseSample.offsetZ + noseSample.rz + noseSample.frontBulge;
+
     const noseGeo = createLoftedGeometry([
-      { y: headH * 0.33, rx: headRx * 0.11, rz: headRz * 0.14, frontBulge: headRz * 0.16 },
-      { y: headH * 0.40, rx: headRx * 0.13, rz: headRz * 0.16, frontBulge: headRz * 0.22 },
-      { y: headH * 0.54, rx: headRx * 0.08, rz: headRz * 0.10, frontBulge: headRz * 0.08 }
+      { y: headH * noseBotY,                       rx: headRx * 0.11, rz: headRz * 0.12, frontBulge: headRz * 0.14 },
+      { y: headH * (noseBotY + 0.06),              rx: headRx * 0.13, rz: headRz * 0.15, frontBulge: headRz * 0.21 },
+      { y: headH * Math.min(0.85, noseTopY + 0.02), rx: headRx * 0.08, rz: headRz * 0.09, frontBulge: headRz * 0.06 }
     ], 12);
-    noseGeo.translate(0, 0, headRz * 0.88);
+    noseGeo.translate(0, 0, noseBaseZ * 0.92);
     head.add(this._makeOutlinedMesh(noseGeo, skinMat, "NoseMesh"));
+
+    // Mouth (upper & lower lips positioned by mouthYRatio)
+    const mouthSample = sampleHeadFront(mouthYRatio);
+    const mouthZ = mouthSample.offsetZ + mouthSample.rz + mouthSample.frontBulge;
+    const mouthW = headW * (0.24 + (1 - masc) * 0.03);
+    const lipH = headH * 0.022;
+    const lipColor = new THREE.Color(skinColor || "#d99b78").offsetHSL(-0.02, 0.08, -0.14);
+    const lipMat = this.pipeline.createToonMaterial(lipColor);
+
+    const mouthGroup = new THREE.Group();
+    mouthGroup.name = "Mouth";
+    mouthGroup.position.set(0, headH * mouthYRatio, mouthZ * 0.96);
+    head.add(mouthGroup);
+
+    const upperLipGeo = new THREE.CapsuleGeometry(lipH * 0.55, mouthW * 0.72, 6, 12);
+    upperLipGeo.rotateZ(Math.PI / 2);
+    upperLipGeo.scale(1.0, 0.75, 0.65);
+    upperLipGeo.translate(0, lipH * 0.35, 0);
+    mouthGroup.add(this._makeOutlinedMesh(upperLipGeo, lipMat, "UpperLipMesh"));
+
+    const lowerLipGeo = new THREE.CapsuleGeometry(lipH * 0.62, mouthW * 0.62, 6, 12);
+    lowerLipGeo.rotateZ(Math.PI / 2);
+    lowerLipGeo.scale(1.0, 0.85, 0.72);
+    lowerLipGeo.translate(0, -lipH * 0.38, -lipH * 0.12);
+    mouthGroup.add(this._makeOutlinedMesh(lowerLipGeo, lipMat, "LowerLipMesh"));
 
     // Ears
     for (const side of ["Left", "Right"]) {
