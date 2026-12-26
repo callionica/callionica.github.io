@@ -11,7 +11,6 @@ import { exportSettingsJSON, exportSceneGLB } from "./exporter.js";
 
 const STORAGE_KEY = "humanoid_custom_poses_v1";
 
-// Load saved custom poses from localStorage
 function loadCustomPoses() {
   try {
     return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
@@ -21,6 +20,7 @@ function loadCustomPoses() {
 }
 
 const state = {
+  renderMode: "cartoon-outline",
   presetName: "Adult Man",
   params: { ...MODEL_PRESETS["Adult Man"] },
   poseName: "Standing",
@@ -33,6 +33,14 @@ const viewport = document.getElementById("viewport");
 const pipeline = new RendererPipeline(viewport);
 const builder = new HumanoidBuilder(pipeline);
 const lighting = new LightingEngine(pipeline.scene);
+
+// --- Render Mode Switcher ---
+const renderModeSelect = document.getElementById("render-mode-select");
+renderModeSelect.addEventListener("change", () => {
+  state.renderMode = renderModeSelect.value;
+  pipeline.setMode(state.renderMode);
+  builder.build(state.params, state.pose);
+});
 
 // --- Tabs ---
 document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -102,7 +110,6 @@ function renderParamSliders() {
     }
   }
 }
-
 
 presetSelect.addEventListener("change", () => {
   state.presetName = presetSelect.value;
@@ -266,6 +273,7 @@ fireIntensity.addEventListener("input", () => {
 // --- Export / Import ---
 function buildSnapshot() {
   return {
+    renderMode: state.renderMode,
     presetName: state.presetName,
     params: { ...state.params },
     poseName: state.poseName,
@@ -292,6 +300,11 @@ document.getElementById("import-json-input").addEventListener("change", async (e
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
+    if (data.renderMode) {
+      state.renderMode = data.renderMode;
+      renderModeSelect.value = state.renderMode;
+      pipeline.setMode(state.renderMode);
+    }
     if (data.params) state.params = { ...state.params, ...data.params };
     if (data.presetName) {
       state.presetName = data.presetName;
@@ -351,6 +364,7 @@ document.getElementById("export-blender-bundle-btn").addEventListener("click", (
 });
 
 // --- Boot ---
+pipeline.setMode(state.renderMode);
 renderParamSliders();
 populatePoseSelect();
 renderJointSliders();

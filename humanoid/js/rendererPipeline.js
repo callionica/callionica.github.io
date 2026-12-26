@@ -33,13 +33,60 @@ export class RendererPipeline {
 
     this.gradientMap = this._createToonGradient();
     this.outlineMaterial = this._createOutlineMaterial(0.011);
+    this.studioEnvMap = this._createStudioEnvMap();
 
     this._buildStage();
     window.addEventListener("resize", () => this._onResize());
   }
 
+  _createStudioEnvMap() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x202530);
+
+    // Soft studio softboxes for natural PBR skin and eye highlights
+    const addPanel = (color, intensity, pos, scale) => {
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(color).multiplyScalar(intensity),
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(...pos);
+      mesh.scale.set(...scale);
+      mesh.lookAt(0, 0, 0);
+      envScene.add(mesh);
+    };
+
+    addPanel(0xfff4e6, 2.2, [4, 4, 4], [5, 5, 1]);
+    addPanel(0xc8dcff, 1.4, [-5, 2, 3], [6, 4, 1]);
+    addPanel(0xdde8ff, 1.6, [0, 5, -4], [7, 3, 1]);
+    addPanel(0x3a3532, 0.8, [0, -4, 0], [10, 10, 1]);
+
+    const rt = pmrem.fromScene(envScene, 0.04);
+    pmrem.dispose();
+    return rt.texture;
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    if (mode === "realistic-pbr") {
+      this.scene.environment = this.studioEnvMap;
+      this.scene.environmentIntensity = 0.65;
+      this.scene.background = new THREE.Color(0x14171d);
+      this.renderer.toneMappingExposure = 1.0;
+    } else {
+      this.scene.environment = null;
+      this.scene.background = new THREE.Color(0x1b1e26);
+      this.renderer.toneMappingExposure = 1.05;
+    }
+  }
+
+  hasOutlines() {
+    return this.mode === "cartoon-outline";
+  }
+
   _createToonGradient() {
-    // 4-band crisp yet smooth toon shading ramp
     const colors = new Uint8Array([
       65, 65, 75, 255,
       135, 135, 145, 255,
@@ -75,6 +122,77 @@ export class RendererPipeline {
     return new THREE.MeshToonMaterial({
       color: new THREE.Color(colorHexOrHsl),
       gradientMap: this.gradientMap
+    });
+  }
+
+  /**
+   * Creates either a Cartoon Toon material or a Realistic PBR material
+   * depending on the active renderer mode and surface type.
+   */
+  createSurfaceMaterial(colorHexOrHsl, surfaceType = "default") {
+    if (this.mode === "cartoon-outline") {
+      return this.createToonMaterial(colorHexOrHsl);
+    }
+
+    const baseColor = new THREE.Color(colorHexOrHsl);
+
+    if (surfaceType === "skin") {
+      const sheenTint = baseColor.clone().offsetHSL(-0.02, 0.15, 0.08);
+      return new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: 0.56,
+        metalness: 0.0,
+        sheen: 0.45,
+        sheenRoughness: 0.65,
+        sheenColor: sheenTint,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.55
+      });
+    }
+
+    if (surfaceType === "lip") {
+      return new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: 0.36,
+        metalness: 0.0,
+        clearcoat: 0.25,
+        clearcoatRoughness: 0.35
+      });
+    }
+
+    if (surfaceType === "eye") {
+      return new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: 0.08,
+        metalness: 0.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05
+      });
+    }
+
+    if (surfaceType === "fabric") {
+      return new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: 0.88,
+        metalness: 0.0,
+        sheen: 0.6,
+        sheenRoughness: 0.85,
+        sheenColor: baseColor.clone().offsetHSL(0, 0, 0.15)
+      });
+    }
+
+    if (surfaceType === "hair") {
+      return new THREE.MeshPhysicalMaterial({
+        color: baseColor,
+        roughness: 0.68,
+        metalness: 0.04
+      });
+    }
+
+    return new THREE.MeshStandardMaterial({
+      color: baseColor,
+      roughness: 0.48,
+      metalness: 0.05
     });
   }
 

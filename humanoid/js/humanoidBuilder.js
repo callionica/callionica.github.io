@@ -110,9 +110,11 @@ export class HumanoidBuilder {
     main.receiveShadow = true;
     group.add(main);
 
-    const outline = new THREE.Mesh(geometry, this.pipeline.outlineMaterial);
-    outline.name = name + "_Outline";
-    group.add(outline);
+    if (this.pipeline.hasOutlines()) {
+      const outline = new THREE.Mesh(geometry, this.pipeline.outlineMaterial);
+      outline.name = name + "_Outline";
+      group.add(outline);
+    }
 
     return group;
   }
@@ -132,8 +134,8 @@ export class HumanoidBuilder {
     } = params;
 
     const shortsColor = `hsl(${215 - sex * 18}, 30%, 30%)`;
-    const skinMat = this.pipeline.createToonMaterial(skinColor || "#d99b78");
-    const outfitMat = this.pipeline.createToonMaterial(shortsColor);
+    const skinMat = this.pipeline.createSurfaceMaterial(skinColor || "#d99b78", "skin");
+    const outfitMat = this.pipeline.createSurfaceMaterial(shortsColor, "fabric");
 
     // Height to Shoulder (S) drives Head, Legs, Torso, and Arms
     const S = (shoulderHeight ?? 1.48) * scale;
@@ -276,9 +278,9 @@ export class HumanoidBuilder {
     const eyeHeight = eyeWidth * (0.58 + (1 - masc) * 0.08);
     const eyeSample = sampleHeadFront(eyeYRatio);
 
-    const scleraMat = this.pipeline.createToonMaterial("#f5f7fa");
-    const irisMat = this.pipeline.createToonMaterial("#1b222c");
-    const browMat = this.pipeline.createToonMaterial("#241c18");
+    const scleraMat = this.pipeline.createSurfaceMaterial("#f5f7fa", "eye");
+    const irisMat = this.pipeline.createSurfaceMaterial("#1b222c", "eye");
+    const browMat = this.pipeline.createSurfaceMaterial("#241c18", "hair");
 
     for (const side of ["Left", "Right"]) {
       const sign = side === "Left" ? 1 : -1;
@@ -332,7 +334,7 @@ export class HumanoidBuilder {
     const mouthW = headW * (0.24 + (1 - masc) * 0.03);
     const lipH = headH * 0.022;
     const lipColor = new THREE.Color(skinColor || "#d99b78").offsetHSL(-0.02, 0.08, -0.14);
-    const lipMat = this.pipeline.createToonMaterial(lipColor);
+    const lipMat = this.pipeline.createSurfaceMaterial(lipColor, "lip");
 
     const mouthGroup = new THREE.Group();
     mouthGroup.name = "Mouth";
@@ -539,7 +541,7 @@ export class HumanoidBuilder {
       geo = new THREE.CylinderGeometry(radius, radius, size.y, 24);
     }
 
-    const proxyMat = this.pipeline.createToonMaterial(0x7aa2f7);
+    const proxyMat = this.pipeline.createSurfaceMaterial(0x7aa2f7, "default");
     const mesh = this._makeOutlinedMesh(geo, proxyMat, `Proxy_${mode}`);
     mesh.position.copy(center);
     this.proxyGroup.add(mesh);
