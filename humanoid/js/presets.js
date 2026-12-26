@@ -81,3 +81,103 @@ export const MODEL_PRESETS = {
     skinColor: "#8fb888"
   }
 };
+
+export const BONE_NAMES = [
+  "Hips", "Spine", "Chest", "Neck", "Head",
+  "LeftUpperArm", "LeftForearm", "RightUpperArm", "RightForearm",
+  "LeftThigh", "LeftCalf", "RightThigh", "RightCalf"
+];
+
+// Euler angles in degrees [x, y, z]
+export const BUILTIN_POSES = {
+  "Standing": {
+    Hips: [0, 0, 0],
+    Spine: [0, 0, 0],
+    Chest: [0, 0, 0],
+    Neck: [0, 0, 0],
+    Head: [0, 0, 0],
+    LeftUpperArm: [0, 0, 8],
+    LeftForearm: [-8, 0, 0],
+    RightUpperArm: [0, 0, -8],
+    RightForearm: [-8, 0, 0],
+    LeftThigh: [0, 0, -2],
+    LeftCalf: [0, 0, 0],
+    RightThigh: [0, 0, 2],
+    RightCalf: [0, 0, 0]
+  },
+  "Sitting": {
+    Hips: [-8, 0, 0],
+    Spine: [6, 0, 0],
+    Chest: [4, 0, 0],
+    Neck: [0, 0, 0],
+    Head: [0, 0, 0],
+    LeftUpperArm: [-25, 0, 12],
+    LeftForearm: [-55, 0, 0],
+    RightUpperArm: [-25, 0, -12],
+    RightForearm: [-55, 0, 0],
+    LeftThigh: [-88, 0, -4],
+    LeftCalf: [88, 0, 0],
+    RightThigh: [-88, 0, 4],
+    RightCalf: [88, 0, 0]
+  },
+  "Da Vinci Pose": {
+    Hips: [0, 0, 0],
+    Spine: [0, 0, 0],
+    Chest: [0, 0, 0],
+    Neck: [0, 0, 0],
+    Head: [0, 0, 0],
+    LeftUpperArm: [0, 0, 90],
+    LeftForearm: [0, 0, 0],
+    RightUpperArm: [0, 0, -90],
+    RightForearm: [0, 0, 0],
+    LeftThigh: [0, 0, -22],
+    LeftCalf: [0, 0, 0],
+    RightThigh: [0, 0, 22],
+    RightCalf: [0, 0, 0]
+  },
+  "Bomb": {
+    Hips: [22, 0, 0],
+    Spine: [24, 0, 0],
+    Chest: [22, 0, 0],
+    Neck: [12, 0, 0],
+    Head: [10, 0, 0],
+    LeftUpperArm: [-65, 18, 12],
+    LeftForearm: [-95, 0, 0],
+    RightUpperArm: [-65, -18, -12],
+    RightForearm: [-95, 0, 0],
+    LeftThigh: [-138, 0, -6],
+    LeftCalf: [142, 0, 0],
+    RightThigh: [-138, 0, 6],
+    RightCalf: [142, 0, 0]
+  },
+  "Karate": {
+    Hips: [0, -35, 0],
+    Spine: [0, 15, 0],
+    Chest: [0, 15, 0],
+    Neck: [0, 10, 0],
+    Head: [0, 10, 0],
+    LeftUpperArm: [-55, 0, 22],
+    LeftForearm: [-95, 0, 0],
+    RightUpperArm: [15, 0, -25],
+    RightForearm: [-105, 0, 0],
+    LeftThigh: [-35, 0, -14],
+    LeftCalf: [35, 0, 0],
+    RightThigh: [28, 0, 14],
+    RightCalf: [12, 0, 0]
+  },
+  "Defensive": {
+    Hips: [8, -25, 0],
+    Spine: [10, 10, 0],
+    Chest: [12, 10, 0],
+    Neck: [-8, 12, 0],
+    Head: [-6, 8, 0],
+    LeftUpperArm: [-78, 25, 12],
+    LeftForearm: [-125, 0, 0],
+    RightUpperArm: [-70, -25, -14],
+    RightForearm: [-130, 0, 0],
+    LeftThigh: [-24, 0, -10],
+    LeftCalf: [32, 0, 0],
+    RightThigh: [18, 0, 12],
+    RightCalf: [28, 0, 0]
+  }
+};
