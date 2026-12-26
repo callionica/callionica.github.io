@@ -127,9 +127,9 @@ export class HumanoidBuilder {
     this.joints = {};
 
     const {
-      shoulderHeight, scale, headRatio, neckRatio, legRatio, armRatio,
+      shoulderHeight, scale, headRatio, neckRatio, neckWidthRatio, legRatio, armRatio,
       sex, muscularity, shoulderWidth, hipWidth,
-      eyeYRatio, eyeSeparationRatio, eyeWidthRatio, mouthYRatio,
+      eyeYRatio, eyeSeparationRatio, eyeWidthRatio, earYRatio, mouthYRatio,
       skinColor
     } = params;
 
@@ -199,25 +199,27 @@ export class HumanoidBuilder {
     const chestRz = S * 0.083 * (0.90 + bulk * 0.18);
     const bustBulge = fem * S * 0.029 * (0.85 + bulk * 0.2) + masc * S * 0.015 * muscularity;
 
+    // Neck width as a direct ratio of shoulder width (total shoulder width = 2 * chestRx, so neckR = chestRx * neckWidthRatio)
+    const neckR = chestRx * (neckWidthRatio ?? 0.28);
+
     const chestGeo = createLoftedGeometry([
       { y: -0.01,          rx: waistRx * 1.12, rz: waistRz * 1.06 },
       { y: chestH * 0.32,  rx: chestRx * 0.94, rz: chestRz * 1.02, frontBulge: bustBulge * 0.75, backBulge: chestRz * 0.12 },
       { y: chestH * 0.62,  rx: chestRx * 1.04, rz: chestRz * 1.05, frontBulge: bustBulge, backBulge: chestRz * 0.16 },
       { y: chestH * 0.86,  rx: chestRx * 0.96, rz: chestRz * 0.86, frontBulge: chestRz * 0.10 },
-      { y: chestH * 1.02,  rx: chestRx * 0.44, rz: chestRz * 0.54, offsetZ: -chestRz * 0.05 }
+      { y: chestH * 1.02,  rx: Math.max(chestRx * 0.44, neckR * 1.25), rz: Math.max(chestRz * 0.54, neckR * 1.18), offsetZ: -chestRz * 0.05 }
     ], 28);
     chest.add(this._makeOutlinedMesh(chestGeo, skinMat, "ChestMesh"));
 
-    // --- 4. NECK (INDEPENDENT RATIO OF SHOULDER HEIGHT) ---
+    // --- 4. NECK (HEIGHT TO SHOULDER & SHOULDER WIDTH RATIOS) ---
     const neck = new THREE.Group();
     neck.name = "Neck";
     neck.position.set(0, chestH * 0.96, -chestRz * 0.04);
     chest.add(neck);
     this.joints.Neck = neck;
 
-    const neckR = Math.min(chestRx * 0.44, S * (0.036 + masc * 0.007) * (0.86 + bulk * 0.20));
     const neckGeo = createLoftedGeometry([
-      { y: -neckH * 0.15, rx: neckR * 1.28, rz: neckR * 1.22 },
+      { y: -neckH * 0.15, rx: neckR * 1.24, rz: neckR * 1.18 },
       { y: neckH * 0.45,  rx: neckR * 0.98, rz: neckR * 1.00 },
       { y: neckH * 1.05,  rx: neckR * 0.94, rz: neckR * 1.02, offsetZ: neckR * 0.08 }
     ], 20);
@@ -248,8 +250,8 @@ export class HumanoidBuilder {
     const headGeo = createLoftedGeometry(headRings, 28);
     head.add(this._makeOutlinedMesh(headGeo, skinMat, "HeadMesh"));
 
-    // Helper to sample approximate front surface radius & offsetZ at any vertical ratio t in [0..1]
-    const sampleHeadFront = (t) => {
+    // Helper to sample approximate head contour at any vertical ratio t in [0..1]
+    const sampleHeadAt = (t) => {
       const targetY = Math.max(0, Math.min(headH, t * headH));
       let rLow = headRings[0];
       let rHigh = headRings[headRings.length - 1];
@@ -276,7 +278,7 @@ export class HumanoidBuilder {
     const eyeHalfSep = (headW * eyeSeparationRatio) * 0.5;
     const eyeWidth = headW * eyeWidthRatio;
     const eyeHeight = eyeWidth * (0.58 + (1 - masc) * 0.08);
-    const eyeSample = sampleHeadFront(eyeYRatio);
+    const eyeSample = sampleHeadAt(eyeYRatio);
 
     const scleraMat = this.pipeline.createSurfaceMaterial("#f5f7fa", "eye");
     const irisMat = this.pipeline.createSurfaceMaterial("#1b222c", "eye");
@@ -317,7 +319,7 @@ export class HumanoidBuilder {
     // Nose bridge & tip
     const noseTopY = Math.max(mouthYRatio + 0.08, eyeYRatio);
     const noseBotY = mouthYRatio + (noseTopY - mouthYRatio) * 0.35;
-    const noseSample = sampleHeadFront(noseBotY);
+    const noseSample = sampleHeadAt(noseBotY);
     const noseBaseZ = noseSample.offsetZ + noseSample.rz + noseSample.frontBulge;
 
     const noseGeo = createLoftedGeometry([
@@ -329,7 +331,7 @@ export class HumanoidBuilder {
     head.add(this._makeOutlinedMesh(noseGeo, skinMat, "NoseMesh"));
 
     // Mouth (upper & lower lips positioned by mouthYRatio)
-    const mouthSample = sampleHeadFront(mouthYRatio);
+    const mouthSample = sampleHeadAt(mouthYRatio);
     const mouthZ = mouthSample.offsetZ + mouthSample.rz + mouthSample.frontBulge;
     const mouthW = headW * (0.24 + (1 - masc) * 0.03);
     const lipH = headH * 0.022;
@@ -353,12 +355,18 @@ export class HumanoidBuilder {
     lowerLipGeo.translate(0, -lipH * 0.38, -lipH * 0.12);
     mouthGroup.add(this._makeOutlinedMesh(lowerLipGeo, lipMat, "LowerLipMesh"));
 
-    // Ears
+    // Ears positioned vertically via earYRatio and snapped to lateral head contour
+    const earRatioClamped = earYRatio ?? 0.44;
+    const earSample = sampleHeadAt(earRatioClamped);
     for (const side of ["Left", "Right"]) {
       const sign = side === "Left" ? 1 : -1;
       const earGeo = new THREE.SphereGeometry(headH * 0.11, 12, 12);
       earGeo.scale(0.32, 1.0, 0.58);
-      earGeo.translate(sign * headRx * 0.94, headH * 0.44, -headRz * 0.04);
+      earGeo.translate(
+        sign * earSample.rx * 0.96,
+        headH * earRatioClamped,
+        earSample.offsetZ - headRz * 0.02
+      );
       head.add(this._makeOutlinedMesh(earGeo, skinMat, `${side}EarMesh`));
     }
 

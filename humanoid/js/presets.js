@@ -3,6 +3,7 @@ export const PARAM_SCHEMA = [
   { key: "scale", label: "Viewport Scale", min: 0.6, max: 1.6, step: 0.02, default: 1.0 },
   { key: "headRatio", label: "Head / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.16 },
   { key: "neckRatio", label: "Neck / Shoulder Height", min: 0.02, max: 0.30, step: 0.005, default: 0.055 },
+  { key: "neckWidthRatio", label: "Neck Width / Shoulder Width", min: 0.12, max: 0.65, step: 0.01, default: 0.28 },
   { key: "legRatio", label: "Legs / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.59 },
   { key: "armRatio", label: "Arms / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.42 },
   { key: "sex", label: "Sex (0 Fem - 1 Masc)", min: 0, max: 1, step: 0.02, default: 1.0 },
@@ -12,6 +13,7 @@ export const PARAM_SCHEMA = [
   { key: "eyeYRatio", label: "Eye Vertical / Head Height", min: 0.15, max: 0.85, step: 0.01, default: 0.50 },
   { key: "eyeSeparationRatio", label: "Eye Separation / Head Width", min: 0.15, max: 0.75, step: 0.01, default: 0.36 },
   { key: "eyeWidthRatio", label: "Eye Width / Head Width", min: 0.06, max: 0.38, step: 0.01, default: 0.16 },
+  { key: "earYRatio", label: "Ear Vertical / Head Height", min: 0.15, max: 0.85, step: 0.01, default: 0.44 },
   { key: "mouthYRatio", label: "Mouth Vertical / Head Height", min: 0.05, max: 0.60, step: 0.01, default: 0.22 },
   { key: "skinColor", label: "Body / Skin Colour", type: "color", default: "#d99b78" }
 ];
@@ -22,6 +24,7 @@ export const MODEL_PRESETS = {
     scale: 1.0,
     headRatio: 0.16,
     neckRatio: 0.055,
+    neckWidthRatio: 0.28,
     legRatio: 0.59,
     armRatio: 0.42,
     sex: 1.0,
@@ -31,6 +34,7 @@ export const MODEL_PRESETS = {
     eyeYRatio: 0.50,
     eyeSeparationRatio: 0.36,
     eyeWidthRatio: 0.16,
+    earYRatio: 0.44,
     mouthYRatio: 0.22,
     skinColor: "#d99b78"
   },
@@ -39,6 +43,7 @@ export const MODEL_PRESETS = {
     scale: 1.0,
     headRatio: 0.16,
     neckRatio: 0.060,
+    neckWidthRatio: 0.27,
     legRatio: 0.60,
     armRatio: 0.40,
     sex: 0.0,
@@ -48,6 +53,7 @@ export const MODEL_PRESETS = {
     eyeYRatio: 0.49,
     eyeSeparationRatio: 0.37,
     eyeWidthRatio: 0.17,
+    earYRatio: 0.44,
     mouthYRatio: 0.22,
     skinColor: "#e6b093"
   },
@@ -56,6 +62,7 @@ export const MODEL_PRESETS = {
     scale: 1.12,
     headRatio: 0.13,
     neckRatio: 0.042,
+    neckWidthRatio: 0.36,
     legRatio: 0.55,
     armRatio: 0.44,
     sex: 1.0,
@@ -65,6 +72,7 @@ export const MODEL_PRESETS = {
     eyeYRatio: 0.52,
     eyeSeparationRatio: 0.35,
     eyeWidthRatio: 0.14,
+    earYRatio: 0.46,
     mouthYRatio: 0.21,
     skinColor: "#c47d58"
   },
@@ -73,6 +81,7 @@ export const MODEL_PRESETS = {
     scale: 0.95,
     headRatio: 0.30,
     neckRatio: 0.115,
+    neckWidthRatio: 0.22,
     legRatio: 0.68,
     armRatio: 0.56,
     sex: 0.5,
@@ -82,6 +91,7 @@ export const MODEL_PRESETS = {
     eyeYRatio: 0.44,
     eyeSeparationRatio: 0.46,
     eyeWidthRatio: 0.28,
+    earYRatio: 0.38,
     mouthYRatio: 0.14,
     skinColor: "#8fb888"
   }
