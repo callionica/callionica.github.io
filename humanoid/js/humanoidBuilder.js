@@ -7,7 +7,6 @@ import * as THREE from "three";
 function subdivideRings(keyRings, totalSteps) {
   if (keyRings.length <= 2 || totalSteps <= keyRings.length) return keyRings;
 
-  // Ensure input keyRings are strictly monotonic in Y
   const safeRings = keyRings.map((r) => ({ ...r }));
   for (let i = 1; i < safeRings.length; i++) {
     if (safeRings[i].y <= safeRings[i - 1].y + 1e-4) {
@@ -239,6 +238,7 @@ export class HumanoidBuilder {
 
     this.joints = {};
     this.skinnedMeshes = [];
+    this.pendingBinds = [];
     this.proxyMode = "humanoid";
     this.currentParams = null;
     this.currentPose = null;
@@ -262,7 +262,7 @@ export class HumanoidBuilder {
     return group;
   }
 
-  _makeOutlinedSkinnedMesh(geometry, material, skeleton, name) {
+  _makeOutlinedSkinnedMesh(geometry, material, bones, name) {
     const group = new THREE.Group();
     group.name = name;
 
@@ -270,19 +270,30 @@ export class HumanoidBuilder {
     main.castShadow = true;
     main.receiveShadow = true;
     main.frustumCulled = false;
-    main.bind(skeleton);
     group.add(main);
     this.skinnedMeshes.push(main);
+    this.pendingBinds.push({ mesh: main, bones });
 
     if (this.pipeline.hasOutlines()) {
       const outline = new THREE.SkinnedMesh(geometry, this.pipeline.outlineMaterial);
       outline.name = name + "_Outline";
       outline.frustumCulled = false;
-      outline.bind(skeleton);
       group.add(outline);
+      this.pendingBinds.push({ mesh: outline, bones });
     }
 
     return group;
+  }
+
+  _finalizeSkeletonBinds() {
+    // Ensure every SkinnedMesh and Bone is already attached in the scene graph
+    // and world matrices are completely up to date in the rest pose before binding.
+    this.humanoidGroup.updateMatrixWorld(true);
+    for (const { mesh, bones } of this.pendingBinds) {
+      const skeleton = new THREE.Skeleton(bones);
+      mesh.bind(skeleton, mesh.matrixWorld);
+    }
+    this.pendingBinds = [];
   }
 
   build(params, pose) {
@@ -293,6 +304,7 @@ export class HumanoidBuilder {
     this.humanoidGroup.position.set(0, 0, 0);
     this.joints = {};
     this.skinnedMeshes = [];
+    this.pendingBinds = [];
 
     const {
       shoulderHeight, scale, headRatio, neckRatio, neckWidthRatio, legRatio, armRatio,
@@ -316,7 +328,7 @@ export class HumanoidBuilder {
     const masc = sex;
     const fem = 1 - masc;
 
-    // --- 1. SKELETON BONE HIERARCHY (BUILT IN REST POSE FIRST) ---
+    // --- 1. SKELETON BONE HIERARCHY (REST POSE) ---
     const pelvisH = torsoH * 0.28;
     const abdomenH = torsoH * 0.36;
     const chestH = torsoH * 0.52;
@@ -362,11 +374,8 @@ export class HumanoidBuilder {
     neckBone.add(headBone);
     this.joints.Head = headBone;
 
-    // Update world matrices in rest pose BEFORE binding any SkinnedMesh
-    this.humanoidGroup.updateMatrixWorld(true);
-
     // --- 2. CONTINUOUS HIGH-RES SKINNED TORSO (ATTACHED TO HIPS BONE) ---
-    const torsoSkeleton = new THREE.Skeleton([hipsBone, spineBone, chestBone, neckBone]);
+    const torsoBones = [hipsBone, spineBone, chestBone, neckBone];
 
     const yPelvisTop = pelvisH * 0.42;
     const yChestBase = yPelvisTop + abdomenH;
@@ -482,7 +491,7 @@ export class HumanoidBuilder {
     const torsoRings = subdivideRings(torsoKeyRings, 96);
     const torsoGeo = createLoftedGeometry(torsoRings, 48, true);
     hipsBone.add(
-      this._makeOutlinedSkinnedMesh(torsoGeo, skinMat, torsoSkeleton, "TorsoSkinnedMesh")
+      this._makeOutlinedSkinnedMesh(torsoGeo, skinMat, torsoBones, "TorsoSkinnedMesh")
     );
 
     const shortsKeyRings = [
@@ -493,7 +502,7 @@ export class HumanoidBuilder {
     ];
     const shortsGeo = createLoftedGeometry(subdivideRings(shortsKeyRings, 28), 48, true);
     hipsBone.add(
-      this._makeOutlinedSkinnedMesh(shortsGeo, outfitMat, torsoSkeleton, "PelvisShortsMesh")
+      this._makeOutlinedSkinnedMesh(shortsGeo, outfitMat, torsoBones, "PelvisShortsMesh")
     );
 
     // --- 3. HIGH-RES SCULPTED HEAD (64x48) CENTERED OVER CERVICAL SPINE ---
@@ -589,7 +598,6 @@ export class HumanoidBuilder {
       irisMesh.name = `${side}IrisMesh`;
       eyeGroup.add(irisMesh);
 
-      // Upper eyelid positioned proud of the sclera front surface
       const upperLidGeo = new THREE.TorusGeometry(eyeWidth * 0.47, eyeHeight * 0.095, 10, 22, Math.PI);
       upperLidGeo.scale(1.0, eyeHeight / Math.max(1e-4, eyeWidth), 0.65);
       upperLidGeo.translate(0, eyeHeight * 0.05, eyeWidth * 0.21);
@@ -680,9 +688,7 @@ export class HumanoidBuilder {
       upperArmBone.add(forearmBone);
       this.joints[`${side}Forearm`] = forearmBone;
 
-      this.humanoidGroup.updateMatrixWorld(true);
-
-      const armSkeleton = new THREE.Skeleton([upperArmBone, forearmBone]);
+      const armBones = [upperArmBone, forearmBone];
       const armKeyRings = [
         { y: -upperLen - foreLen,        rx: wristR * 0.84, rz: wristR * 1.08, weights: [[1, 1.0]] },
         { y: -upperLen - foreLen * 0.65, rx: wristR * 1.05, rz: wristR * 1.18, weights: [[1, 1.0]] },
@@ -696,7 +702,7 @@ export class HumanoidBuilder {
 
       const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, 64), 36, true);
       upperArmBone.add(
-        this._makeOutlinedSkinnedMesh(armGeo, skinMat, armSkeleton, `${side}ArmSkinnedMesh`)
+        this._makeOutlinedSkinnedMesh(armGeo, skinMat, armBones, `${side}ArmSkinnedMesh`)
       );
 
       const handGroup = new THREE.Group();
@@ -786,9 +792,7 @@ export class HumanoidBuilder {
       thighBone.add(calfBone);
       this.joints[`${side}Calf`] = calfBone;
 
-      this.humanoidGroup.updateMatrixWorld(true);
-
-      const legSkeleton = new THREE.Skeleton([thighBone, calfBone]);
+      const legBones = [thighBone, calfBone];
       const legKeyRings = [
         { y: -thighLen - calfLen - footH * 0.2, rx: ankleR * 0.96, rz: ankleR * 1.12, weights: [[1, 1.0]] },
         { y: -thighLen - calfLen * 0.85,        rx: ankleR * 0.92, rz: ankleR * 1.02, weights: [[1, 1.0]] },
@@ -803,10 +807,10 @@ export class HumanoidBuilder {
 
       const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, 64), 36, true);
       thighBone.add(
-        this._makeOutlinedSkinnedMesh(legGeo, skinMat, legSkeleton, `${side}LegSkinnedMesh`)
+        this._makeOutlinedSkinnedMesh(legGeo, skinMat, legBones, `${side}LegSkinnedMesh`)
       );
 
-      // Anatomically tapered foot with flat sole (after rotateX(+PI/2), +Z maps to -Y)
+      // Anatomically tapered foot with flat sole
       const footLen = S * 0.173;
       const footW = ankleR * 1.65;
       const footKeyRings = [
@@ -824,6 +828,9 @@ export class HumanoidBuilder {
     buildLeg("Left");
     buildLeg("Right");
 
+    // Bind all SkinnedMeshes AFTER they are parented in the scene graph
+    this._finalizeSkeletonBinds();
+
     if (pose) this.applyPose(pose);
     if (this.proxyMode !== "humanoid") this.setProxyMode(this.proxyMode);
   }
@@ -836,7 +843,6 @@ export class HumanoidBuilder {
     this.humanoidGroup.traverse((obj) => {
       if (obj.isSkinnedMesh) {
         const posAttr = obj.geometry.attributes.position;
-        // Sample every 6th vertex for fast, exact posed bounds
         for (let i = 0; i < posAttr.count; i += 6) {
           v.fromBufferAttribute(posAttr, i);
           obj.applyBoneTransform(i, v);
