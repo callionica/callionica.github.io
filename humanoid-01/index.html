@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Humanoid — 3D Parametric Studio</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./external/three/build/three.module.js",
+        "three/addons/": "./external/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <aside id="ui-panel">
+    <header class="panel-header">
+      <h1>Humanoid</h1>
+      <div class="header-actions">
+        <select id="render-mode-select" aria-label="Render Mode">
+          <option value="cartoon-outline">Cartoon Outline</option>
+          <option value="realistic-pbr">Realistic PBR</option>
+          <option value="wireframe">Wireframe</option>
+        </select>
+        <button id="panel-toggle-btn" type="button" aria-expanded="true" aria-label="Toggle Control Panel" title="Collapse Panel">▾</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="model">Model</button>
+      <button class="tab-btn" data-tab="pose">Pose</button>
+      <button class="tab-btn" data-tab="lighting">Lighting</button>
+      <button class="tab-btn" data-tab="io">Export/Import</button>
+    </nav>
+
+    <div class="tab-content active" id="tab-model">
+      <div class="control-group">
+        <label for="proxy-select">Display Proxy (Temporary)</label>
+        <select id="proxy-select">
+          <option value="humanoid">Humanoid Model</option>
+          <option value="cube">Bounding Cube</option>
+          <option value="sphere">Bounding Sphere</option>
+          <option value="cylinder">Bounding Cylinder</option>
+        </select>
+      </div>
+
+      <fieldset id="humanoid-controls">
+        <div class="control-group">
+          <label for="preset-select">Character Preset</label>
+          <select id="preset-select"></select>
+        </div>
+
+        <div id="param-sliders"></div>
+      </fieldset>
+    </div>
+
+    <div class="tab-content" id="tab-pose">
+      <div class="control-group">
+        <label for="pose-select">Active Pose</label>
+        <select id="pose-select"></select>
+      </div>
+
+      <div class="control-group row">
+        <input type="text" id="new-pose-name" placeholder="New pose name..." />
+        <button id="save-pose-btn" class="primary">Save Pose</button>
+      </div>
+
+      <div id="joint-sliders"></div>
+    </div>
+
+    <div class="tab-content" id="tab-lighting">
+      <h3>Solar Light</h3>
+      <div class="control-group checkbox">
+        <input type="checkbox" id="sun-enabled" checked />
+        <label for="sun-enabled">Enable Sun Calculation</label>
+      </div>
+      <div class="control-group">
+        <label for="sun-date">Date</label>
+        <input type="date" id="sun-date" />
+      </div>
+      <div class="control-group">
+        <label for="sun-time">Time (Local): <span id="sun-time-val">14:30</span></label>
+        <input type="range" id="sun-time" min="0" max="1439" value="870" />
+      </div>
+      <div class="control-group two-col">
+        <div>
+          <label for="sun-lat">Latitude</label>
+          <input type="number" id="sun-lat" value="51.06" step="0.1" />
+        </div>
+        <div>
+          <label for="sun-lon">Longitude</label>
+          <input type="number" id="sun-lon" value="-1.31" step="0.1" />
+        </div>
+      </div>
+
+      <h3>Studio / Theatre Lights</h3>
+      <div id="studio-lights-ui"></div>
+
+      <h3>Bonfire / Torch Effect</h3>
+      <div class="control-group checkbox">
+        <input type="checkbox" id="fire-enabled" />
+        <label for="fire-enabled">Enable Bonfire Flicker</label>
+      </div>
+      <div class="control-group">
+        <label for="fire-intensity">Fire Intensity</label>
+        <input type="range" id="fire-intensity" min="0" max="8" step="0.1" value="3.5" />
+      </div>
+    </div>
+
+    <div class="tab-content" id="tab-io">
+      <h3>App Settings & Custom Poses</h3>
+      <div class="btn-stack">
+        <button id="export-json-btn">Export Settings (.json)</button>
+        <label class="file-btn">
+          Import Settings (.json)
+          <input type="file" id="import-json-input" accept=".json" hidden />
+        </label>
+      </div>
+
+      <h3>Blender Export</h3>
+      <p class="hint">Exports the posed 3D model, materials, and active lights as a binary glTF file ready for Blender (File &rarr; Import &rarr; glTF 2.0).</p>
+      <div class="btn-stack">
+        <button id="export-glb-btn" class="primary">Export for Blender (.glb)</button>
+        <button id="export-blender-bundle-btn">Export .glb + Blender Metadata (.json)</button>
+      </div>
+    </div>
+  </aside>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
