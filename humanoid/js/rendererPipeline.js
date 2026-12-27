@@ -125,6 +125,13 @@ export class RendererPipeline {
   }
 
   createSurfaceMaterial(colorHexOrHsl, surfaceType = "default") {
+    if (this.mode === "wireframe") {
+      return new THREE.MeshBasicMaterial({
+        color: new THREE.Color(colorHexOrHsl),
+        wireframe: true
+      });
+    }
+    
     if (this.mode === "cartoon-outline") {
       return this.createToonMaterial(colorHexOrHsl);
     }
