@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 /**
  * Generates seamless tileable procedural skin normal & roughness DataTextures
@@ -12,11 +13,9 @@ function createProceduralSkinMaps(size = 256) {
     for (let x = 0; x < size; x++) {
       const u = (x / size) * Math.PI * 2;
 
-      // Fine dermal Langer tension lines
       const langer1 = Math.sin(u * 6 + v * 3 + Math.sin(v * 2) * 0.6) * 0.35;
       const langer2 = Math.cos(u * 4 - v * 7 + Math.cos(u * 3) * 0.5) * 0.30;
 
-      // Multi-scale cellular skin pores (strictly periodic on [0, 2π])
       const poreA = Math.sin(u * 14) * Math.sin(v * 14);
       const poreB = Math.cos((u + v) * 11) * Math.sin((u - v) * 11);
       const poreC = Math.sin(u * 23 + 1.1) * Math.cos(v * 23 + 0.7) * 0.55;
@@ -57,7 +56,6 @@ function createProceduralSkinMaps(size = 256) {
       normalData[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
       normalData[idx + 3] = 255;
 
-      // Pores are slightly rougher (~0.64), dermal ridges slightly smoother (~0.48)
       const hVal = THREE.MathUtils.clamp(height[y * size + x] * 0.5 + 0.5, 0, 1);
       const roughByte = Math.round(THREE.MathUtils.lerp(168, 122, hVal));
       roughData[idx] = roughByte;
@@ -91,40 +89,42 @@ function createProceduralSkinMaps(size = 256) {
 }
 
 export class RendererPipeline {
-  constructor(containerOrCanvas) {
-    const isCanvas =
-      typeof HTMLCanvasElement !== "undefined" &&
-      containerOrCanvas instanceof HTMLCanvasElement;
-
-    this.container = isCanvas ? containerOrCanvas.parentElement : containerOrCanvas;
+  constructor(container) {
+    this.container = container;
     this.mode = "cartoon-outline";
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x131722);
 
+    const w = container.clientWidth || window.innerWidth;
+    const h = container.clientHeight || window.innerHeight;
+
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.05, 60);
+    this.camera.position.set(0, 1.15, 3.1);
+
     this.renderer = new THREE.WebGLRenderer({
-      ...(isCanvas ? { canvas: containerOrCanvas } : {}),
       antialias: true,
       powerPreference: "high-performance"
     });
-    this.domElement = this.renderer.domElement;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-
-    const w = (containerOrCanvas && containerOrCanvas.clientWidth) || window.innerWidth;
-    const h = (containerOrCanvas && containerOrCanvas.clientHeight) || window.innerHeight;
-    this.renderer.setSize(w, h, false);
-
-    if (!isCanvas && containerOrCanvas && typeof containerOrCanvas.appendChild === "function") {
-      this.renderer.domElement.style.width = "100%";
-      this.renderer.domElement.style.height = "100%";
-      this.renderer.domElement.style.display = "block";
-      containerOrCanvas.appendChild(this.renderer.domElement);
-    }
-
+    this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
+
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.renderer.domElement.style.display = "block";
+    container.appendChild(this.renderer.domElement);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.07;
+    this.controls.target.set(0, 0.92, 0);
+    this.controls.minDistance = 0.4;
+    this.controls.maxDistance = 12;
+    this.controls.update();
 
     // 4-step cel-shading gradient map
     const gradData = new Uint8Array([
@@ -156,36 +156,9 @@ export class RendererPipeline {
     // Procedural dermal micro-bump & roughness maps for Realistic PBR
     this.skinMaps = createProceduralSkinMaps(256);
 
-    this._setupLights();
     this._setupStudioFloor();
-  }
 
-  _setupLights() {
-    const hemi = new THREE.HemisphereLight(0xe6eeff, 0x262b3d, 0.72);
-    this.scene.add(hemi);
-
-    this.keyLight = new THREE.DirectionalLight(0xfff6ea, 1.85);
-    this.keyLight.position.set(2.4, 3.8, 3.2);
-    this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.camera.near = 0.5;
-    this.keyLight.shadow.camera.far = 14;
-    const d = 2.2;
-    this.keyLight.shadow.camera.left = -d;
-    this.keyLight.shadow.camera.right = d;
-    this.keyLight.shadow.camera.top = d * 1.4;
-    this.keyLight.shadow.camera.bottom = -0.4;
-    this.keyLight.shadow.bias = -0.0004;
-    this.keyLight.shadow.normalBias = 0.015;
-    this.scene.add(this.keyLight);
-
-    const fillLight = new THREE.DirectionalLight(0xbfd6ff, 0.65);
-    fillLight.position.set(-2.6, 2.2, 2.0);
-    this.scene.add(fillLight);
-
-    const rimLight = new THREE.DirectionalLight(0xdce8ff, 0.78);
-    rimLight.position.set(0.0, 2.8, -3.0);
-    this.scene.add(rimLight);
+    window.addEventListener("resize", () => this.resize());
   }
 
   _setupStudioFloor() {
@@ -207,10 +180,6 @@ export class RendererPipeline {
 
   setMode(mode) {
     this.mode = mode;
-  }
-
-  setRenderMode(mode) {
-    this.setMode(mode);
   }
 
   hasOutlines() {
@@ -304,20 +273,17 @@ export class RendererPipeline {
     return this.createPBRMaterial(colorHexOrHsl, surfaceType);
   }
 
-  resize(width, height) {
-    const w = width || (this.container && this.container.clientWidth) || window.innerWidth;
-    const h = height || (this.container && this.container.clientHeight) || window.innerHeight;
+  resize() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
     if (!w || !h) return;
-    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
   }
 
-  render(cameraOrScene, maybeCamera) {
-    if (maybeCamera) {
-      this.renderer.render(cameraOrScene, maybeCamera);
-    } else if (cameraOrScene) {
-      this.renderer.render(this.scene, cameraOrScene);
-    }
+  render() {
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
   }
 }
-
-export { RendererPipeline as RenderPipeline };
