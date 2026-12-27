@@ -540,8 +540,12 @@ export class HumanoidBuilder {
     const headRz = headH * 0.43;
     const headW = headRx * 2;
 
-    // --- 2. UNIFIED TORSO + FULL TRAPEZIUS YOKE + CERVICAL NECK COLUMN ---
+    // --- 2. UNIFIED TORSO + GRADUAL UPPER-CHEST/BACK SHOULDER RAMP + CERVICAL NECK ---
     const ySkullEntry = yHeadBase + headH * 0.24;
+    const yUpperChest = THREE.MathUtils.lerp(yAxilla, yClavicle, 0.54);
+    const acromionRx = Math.max(neckRx * 1.42, chestRx * (0.76 + trapMuscleScale * 0.06));
+    const lowTrapRx = THREE.MathUtils.lerp(acromionRx, neckRx * (1.14 + trapMuscleScale * 0.22), 0.52);
+    const midTrapRx = THREE.MathUtils.lerp(lowTrapRx, neckRx * (1.02 + trapMuscleScale * 0.08), 0.65);
 
     const torsoNeckKeyRings = [
       {
@@ -617,6 +621,7 @@ export class HumanoidBuilder {
         y: yAxilla,
         rx: chestRx * 0.96,
         rz: chestRz * 1.00,
+        offsetZ: neckBaseZ * 0.12,
         frontBulge: pecBulge,
         backBulge: latBulge,
         pecSpread: pecLateralSweep,
@@ -625,42 +630,57 @@ export class HumanoidBuilder {
         glenoidIndent: chestRx * 0.09,
         weights: [[2, 1.0]]
       },
-      // Acromion & Clavicle Shelf
+      // Upper chest / infraclavicular pectorals & upper scapulae (prevents front/back shelf)
+      {
+        y: yUpperChest,
+        rx: chestRx * 0.90,
+        rz: chestRz * 0.92,
+        offsetZ: neckBaseZ * 0.36,
+        frontBulge: pecBulge * 0.58,
+        backBulge: latBulge * 0.68,
+        pecSpread: pecLateralSweep * 0.62,
+        grooveFront: chestRz * 0.12,
+        grooveBack: chestRz * 0.11,
+        glenoidIndent: chestRx * 0.07,
+        weights: [[2, 0.95], [3, 0.05]]
+      },
+      // Clavicle & Acromion transition (smoothly sloped shoulder line, no flat ledge)
       {
         y: yClavicle,
-        rx: Math.max(neckRx * 1.35, chestRx * (0.78 + trapMuscleScale * 0.08)),
-        rz: chestRz * (0.80 + trapMuscleScale * 0.05),
-        offsetZ: neckBaseZ * 0.65,
-        frontBulge: chestRz * 0.06,
-        backBulge: chestRz * (0.12 + trapMuscleScale * 0.12),
-        pecSpread: pecLateralSweep * 0.45,
-        grooveFront: chestRz * 0.15,
-        grooveBack: chestRz * (0.10 + trapMuscleScale * 0.05),
+        rx: acromionRx,
+        rz: chestRz * (0.82 + trapMuscleScale * 0.04),
+        offsetZ: neckBaseZ * 0.64,
+        frontBulge: pecBulge * 0.18 + chestRz * 0.04,
+        backBulge: latBulge * 0.34 + chestRz * (0.08 + trapMuscleScale * 0.08),
+        pecSpread: pecLateralSweep * 0.25,
+        grooveFront: chestRz * 0.14,
+        grooveBack: chestRz * (0.10 + trapMuscleScale * 0.04),
         clavicleRidge: clavProminence,
-        trapBulge: trapHeight * 0.55,
-        glenoidIndent: chestRx * 0.05,
-        weights: [[2, 0.86], [3, 0.14]]
+        trapBulge: trapHeight * 0.38,
+        glenoidIndent: chestRx * 0.03,
+        weights: [[2, 0.82], [3, 0.18]]
       },
-      // Upper Trapezius Yoke Ramp (constrained strictly inside chestRz front/back envelope)
+      // Lower Trapezius Yoke Slope (gradual human shoulder-to-neck angle)
       {
-        y: yClavicle + neckH * 0.28,
-        rx: Math.min(chestRx * 0.76, THREE.MathUtils.lerp(neckRx * (1.16 + trapMuscleScale * 0.28), chestRx * 0.52, Math.min(0.45, trapMuscleScale * 0.28))),
-        rz: Math.min(chestRz * 0.74, neckRz * (1.06 + trapMuscleScale * 0.14)),
-        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.28),
-        backBulge: Math.min(chestRz * 0.14, neckRz * trapMuscleScale * 0.22),
+        y: yClavicle + neckH * 0.22,
+        rx: Math.min(chestRx * 0.78, lowTrapRx),
+        rz: Math.min(chestRz * 0.74, THREE.MathUtils.lerp(chestRz * 0.78, neckRz * 1.06, 0.55)),
+        offsetZ: THREE.MathUtils.lerp(neckBaseZ * 0.75, neckTopZ, 0.24),
+        backBulge: Math.min(chestRz * 0.14, neckRz * (0.12 + trapMuscleScale * 0.18)),
         grooveFront: neckRz * 0.08,
-        grooveBack: neckRz * (0.10 + trapMuscleScale * 0.05),
-        trapBulge: trapHeight * 0.36,
-        weights: [[2, 0.38], [3, 0.62]]
+        grooveBack: neckRz * (0.10 + trapMuscleScale * 0.04),
+        trapBulge: trapHeight * 0.26,
+        weights: [[2, 0.44], [3, 0.56]]
       },
-      // Mid-neck column
+      // Upper Trapezius / Mid-Neck Blend
       {
-        y: yClavicle + neckH * 0.60,
-        rx: Math.min(chestRx * 0.64, neckRx * (1.00 + trapMuscleScale * 0.10)),
+        y: yClavicle + neckH * 0.54,
+        rx: Math.min(chestRx * 0.64, midTrapRx),
         rz: Math.min(chestRz * 0.70, neckRz * (1.00 + trapMuscleScale * 0.06)),
-        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.62),
+        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.60),
+        backBulge: neckRz * trapMuscleScale * 0.08,
         grooveBack: neckRz * 0.08,
-        weights: [[2, 0.08], [3, 0.88], [4, 0.04]]
+        weights: [[2, 0.10], [3, 0.86], [4, 0.04]]
       },
       // Upper neck at hyoid / under-chin level
       {
