@@ -1,3 +1,8 @@
+export const HEAD_MODELING_METHODS = [
+  { value: "standard", label: "Standard Lofted" },
+  { value: "dikko", label: "Dikko Edge-Loop (Animation)" }
+];
+
 export const PARAM_SCHEMA = [
   { key: "shoulderHeight", label: "Height to Shoulder (m)", min: 0.7, max: 2.2, step: 0.01, default: 1.48 },
   { key: "scale", label: "Viewport Scale", min: 0.6, max: 1.6, step: 0.02, default: 1.0 },
@@ -13,6 +18,7 @@ export const PARAM_SCHEMA = [
   { key: "skinColor", label: "Body / Skin Colour", type: "color", default: "#d99b78" },
 
   // Collapsible Head & Face Settings group
+  { key: "headMethod", label: "Head Modeling Method", type: "select", options: HEAD_MODELING_METHODS, default: "standard", group: "head" },
   { key: "headRatio", label: "Head / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.16, group: "head" },
   { key: "jawWidth", label: "Jaw Width", min: 0.55, max: 1.45, step: 0.02, default: 1.02, group: "head" },
   { key: "chinWidth", label: "Chin Width", min: 0.45, max: 1.55, step: 0.02, default: 1.04, group: "head" },
@@ -32,6 +38,7 @@ export const MODEL_PRESETS = {
   "Adult Man": {
     shoulderHeight: 1.48,
     scale: 1.0,
+    headMethod: "standard",
     headRatio: 0.16,
     neckRatio: 0.055,
     neckWidthRatio: 0.28,
@@ -57,6 +64,7 @@ export const MODEL_PRESETS = {
   "Adult Woman": {
     shoulderHeight: 1.37,
     scale: 1.0,
+    headMethod: "standard",
     headRatio: 0.16,
     neckRatio: 0.060,
     neckWidthRatio: 0.27,
@@ -82,6 +90,7 @@ export const MODEL_PRESETS = {
   "Hench Beast": {
     shoulderHeight: 1.78,
     scale: 1.12,
+    headMethod: "standard",
     headRatio: 0.13,
     neckRatio: 0.042,
     neckWidthRatio: 0.36,
@@ -107,6 +116,7 @@ export const MODEL_PRESETS = {
   "Roswell": {
     shoulderHeight: 0.96,
     scale: 0.95,
+    headMethod: "standard",
     headRatio: 0.30,
     neckRatio: 0.115,
     neckWidthRatio: 0.22,

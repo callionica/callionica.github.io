@@ -91,7 +91,22 @@ function createParamControl(def) {
   const wrap = document.createElement("div");
   wrap.className = "control-group";
 
-  if (def.type === "color") {
+  if (def.type === "select") {
+    const optsHtml = (def.options || [])
+      .map((o) => `<option value="${o.value}" ${o.value === val ? "selected" : ""}>${o.label}</option>`)
+      .join("");
+    wrap.innerHTML = `
+      <label for="param-${def.key}">
+        <span>${def.label}</span>
+      </label>
+      <select id="param-${def.key}">${optsHtml}</select>
+    `;
+    const select = wrap.querySelector("select");
+    select.addEventListener("change", () => {
+      state.params[def.key] = select.value;
+      builder.build(state.params, state.pose);
+    });
+  } else if (def.type === "color") {
     wrap.innerHTML = `
       <label>
         <span>${def.label}</span>
@@ -124,6 +139,7 @@ function createParamControl(def) {
 
   return wrap;
 }
+
 
 function buildCollapsibleGroup(title, defs, isOpen, onToggle) {
   const details = document.createElement("details");
