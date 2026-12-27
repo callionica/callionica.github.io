@@ -184,8 +184,8 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false) {
 
       // Trapezius lateral web slope
       if (trapSlope !== 0) {
-        const sideMask = Math.pow(Math.abs(cosT), 1.6);
-        const postBias = sinT < 0 ? 1.15 : 0.75;
+        const sideMask = Math.pow(Math.abs(cosT), 1.5);
+        const postBias = sinT < 0 ? 1.15 : 0.78;
         y += sideMask * postBias * trapSlope;
       }
 
@@ -372,7 +372,6 @@ export class HumanoidBuilder {
     const chestRz = S * 0.083 * (0.90 + bulk * 0.18);
     const neckR = chestRx * (neckWidthRatio ?? 0.28);
 
-    // Cervical spine angles forward (~14 deg) into the posterior skull base (atlas/occiput)
     const neckBaseZ = -chestRz * 0.08;
     const neckTopZ = neckBaseZ + neckH * 0.22;
 
@@ -411,20 +410,19 @@ export class HumanoidBuilder {
 
     const yPelvisTop = pelvisH * 0.42;
     const yChestBase = yPelvisTop + abdomenH;
+    const yAxilla = yChestBase + chestH * 0.62;
     const yClavicle = yChestBase + chestH * 0.84;
-    const yHeadBase = yClavicle + neckH * 0.86; // Chin/submental base level (matches headBone Y)
+    const yHeadBase = yClavicle + neckH * 0.86;
 
     const bustBulge = fem * S * 0.029 * (0.85 + bulk * 0.2) + masc * S * 0.015 * muscularity;
-    const trapHeight = chestH * (0.14 + muscularity * 0.08);
-    const clavProminence = chestRz * (0.065 + (1.2 - Math.min(1.1, muscularity)) * 0.03);
+    const trapHeight = chestH * (0.16 + muscularity * 0.08);
+    const clavProminence = chestRz * (0.068 + (1.2 - Math.min(1.1, muscularity)) * 0.03);
 
     const headRx = headH * 0.36;
     const headRz = headH * 0.43;
     const headW = headRx * 2;
 
-    // --- 2. TORSO + CERVICAL NECK COLUMN (ENTERS POSTERIOR SKULL BASE, NOT THE CHIN) ---
-    // By terminating the neck column inside the posterior cranium (y = yHeadBase + 0.24 * headH),
-    // the front throat wall stays strictly behind the jaw while the chin cantilevers forward!
+    // --- 2. TORSO + SLOPING TRAPEZIUS YOKE + CERVICAL NECK COLUMN ---
     const ySkullEntry = yHeadBase + headH * 0.24;
 
     const torsoNeckKeyRings = [
@@ -480,8 +478,9 @@ export class HumanoidBuilder {
         grooveBack: waistRz * 0.11,
         weights: [[1, 0.45], [2, 0.55]]
       },
+      // Lower ribcage & lats widening toward armpit
       {
-        y: yChestBase + chestH * 0.22,
+        y: yChestBase + chestH * 0.24,
         rx: chestRx * 0.88,
         rz: chestRz * 0.96,
         frontBulge: bustBulge * 0.48,
@@ -490,50 +489,52 @@ export class HumanoidBuilder {
         grooveBack: chestRz * 0.12,
         weights: [[1, 0.12], [2, 0.88]]
       },
+      // Mid-chest / axillary level (ribcage reaches full breadth before sloping into trapezius)
       {
-        y: yChestBase + chestH * 0.56,
-        rx: chestRx * 1.04,
-        rz: chestRz * 1.04,
-        frontBulge: bustBulge,
+        y: yAxilla,
+        rx: chestRx * 1.02,
+        rz: chestRz * 1.02,
+        frontBulge: bustBulge * 0.95,
         backBulge: chestRz * 0.18,
         grooveFront: chestRz * (0.08 + muscularity * 0.06),
         grooveBack: chestRz * 0.11,
         weights: [[2, 1.0]]
       },
-      // Clavicle & Trapezius Girdle
+      // Clavicle & Acromion Shoulder Girdle: wide acromion shelf with sloping trapezius web
       {
         y: yClavicle,
-        rx: chestRx * 0.94,
-        rz: chestRz * 0.78,
+        rx: chestRx * 0.96,
+        rz: chestRz * 0.74,
         offsetZ: neckBaseZ * 0.65,
         frontBulge: chestRz * 0.05,
-        backBulge: chestRz * 0.12,
+        backBulge: chestRz * 0.13,
         grooveFront: chestRz * 0.16,
         grooveBack: chestRz * 0.10,
         clavicleRidge: clavProminence,
-        trapSlope: -trapHeight * 0.35,
-        weights: [[2, 0.86], [3, 0.14]]
+        trapSlope: -trapHeight * 0.48,
+        weights: [[2, 0.88], [3, 0.12]]
       },
+      // Upper trapezius web sweeping smoothly from acromion toward the side of the neck
       {
-        y: yClavicle + neckH * 0.18,
-        rx: Math.max(neckR * 1.34, chestRx * 0.45),
-        rz: Math.max(neckR * 1.16, chestRz * 0.43),
-        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.20),
+        y: yClavicle + neckH * 0.22,
+        rx: Math.max(neckR * 1.38, chestRx * 0.48),
+        rz: Math.max(neckR * 1.16, chestRz * 0.42),
+        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.22),
         grooveFront: neckR * 0.10,
         grooveBack: neckR * 0.12,
-        trapSlope: -trapHeight * 0.55,
+        trapSlope: -trapHeight * 0.42,
         weights: [[2, 0.42], [3, 0.58]]
       },
-      // Mid-neck column (stays cylindrical/oval along cervical spine, well behind chin)
+      // Mid-neck column
       {
-        y: yClavicle + neckH * 0.56,
+        y: yClavicle + neckH * 0.58,
         rx: neckR * 1.00,
         rz: neckR * 1.02,
         offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.62),
         grooveBack: neckR * 0.09,
         weights: [[2, 0.10], [3, 0.86], [4, 0.04]]
       },
-      // Upper neck at under-chin / hyoid level (strictly behind the jaw & chin)
+      // Upper neck at hyoid / under-chin level (strictly behind jaw & chin)
       {
         y: yHeadBase,
         rx: neckR * 0.96,
@@ -542,7 +543,7 @@ export class HumanoidBuilder {
         grooveBack: neckR * 0.06,
         weights: [[3, 0.72], [4, 0.28]]
       },
-      // Neck column terminates inside the posterior cranium base (occiput/mastoid)
+      // Neck column terminates inside posterior cranium base
       {
         y: ySkullEntry,
         rx: Math.min(neckR * 0.92, headRx * 0.68),
@@ -569,10 +570,7 @@ export class HumanoidBuilder {
       this._makeOutlinedSkinnedMesh(shortsGeo, outfitMat, bodyBones, "PelvisShortsMesh")
     );
 
-    // --- 3. CANTILEVERED HEAD & MANDIBLE SKINNED MESH (CHIN PROJECTS FORWARD OF THROAT) ---
-    // The head loft starts at y = yHeadBase with a horizontal submental (under-chin) floor:
-    // its rear edge sits cleanly over the upper neck (neckTopZ - neckR * 0.85), while its
-    // front edge cantilevers forward (+Z) to the chin tip well ahead of the front throat wall!
+    // --- 3. CANTILEVERED HEAD & MANDIBLE SKINNED MESH ---
     const eyeYRatioClamped = eyeYRatio ?? 0.50;
     const eyeYPos = yHeadBase + headH * eyeYRatioClamped;
     const eyeHalfSep = (headW * eyeSeparationRatio) * 0.5;
@@ -587,7 +585,6 @@ export class HumanoidBuilder {
     const submentalHalfZ = (chinTipZ - (neckTopZ - neckR * 0.85)) * 0.5;
 
     const headKeyRings = [
-      // Under-chin / submental plane at y = yHeadBase (horizontal floor from rear neck to chin tip)
       {
         y: yHeadBase,
         rx: headRx * 0.40 * chinScale,
@@ -597,7 +594,6 @@ export class HumanoidBuilder {
         jawSquare: 0.18 * chinScale,
         weights: [[3, 0.25], [4, 0.75]]
       },
-      // Chin & lower mandible body
       {
         y: yHeadBase + headH * 0.08,
         rx: headRx * 0.64 * jawScale,
@@ -607,7 +603,6 @@ export class HumanoidBuilder {
         jawSquare: 0.22 * jawScale,
         weights: [[3, 0.12], [4, 0.88]]
       },
-      // Jaw angle (gonion) & lower occiput
       {
         y: yHeadBase + headH * 0.20,
         rx: headRx * 0.82 * jawScale,
@@ -618,7 +613,6 @@ export class HumanoidBuilder {
         jawSquare: 0.16 * jawScale,
         weights: [[3, 0.04], [4, 0.96]]
       },
-      // Cheekbones & mid-occiput
       {
         y: yHeadBase + headH * 0.35,
         rx: headRx * 0.92,
@@ -628,7 +622,6 @@ export class HumanoidBuilder {
         backBulge: headRz * 0.06,
         weights: [[4, 1.0]]
       },
-      // Brow & full cranium
       {
         y: yHeadBase + headH * 0.55,
         rx: headRx * 0.98,
@@ -637,7 +630,6 @@ export class HumanoidBuilder {
         frontBulge: headRz * 0.08,
         weights: [[4, 1.0]]
       },
-      // Upper cranium
       {
         y: yHeadBase + headH * 0.76,
         rx: headRx * 0.95,
@@ -645,7 +637,6 @@ export class HumanoidBuilder {
         offsetZ: craniumCenterZ - headRz * 0.02,
         weights: [[4, 1.0]]
       },
-      // Crown
       {
         y: yHeadBase + headH * 0.92,
         rx: headRx * 0.68,
@@ -678,7 +669,7 @@ export class HumanoidBuilder {
       this._makeOutlinedSkinnedMesh(headGeo, skinMat, bodyBones, "HeadSkinnedMesh")
     );
 
-    // --- 4. FACIAL FEATURES ATTACHED TO HEAD BONE (COORDINATES IN HEAD-LOCAL SPACE) ---
+    // --- 4. FACIAL FEATURES ATTACHED TO HEAD BONE ---
     const sampleHeadLocalAt = (t) => {
       const worldY = yHeadBase + Math.max(0, Math.min(headH, t * headH));
       let rLow = headRings[0];
@@ -806,7 +797,8 @@ export class HumanoidBuilder {
       headBone.add(this._makeOutlinedMesh(earGeo, skinMat, `${side}EarMesh`));
     }
 
-    // --- 5. BLENDED DELTOID-TO-ACROMION SKINNED ARMS + 5-FINGER HANDS ---
+    // --- 5. CONTINUOUS TRAPEZIUS -> ACROMION -> DELTOID -> ARM (3-BONE SKINNED) ---
+    // Bone indices in armBones: 0 = Chest, 1 = UpperArm, 2 = Forearm
     const buildArm = (side) => {
       const sign = side === "Left" ? 1 : -1;
       const upperLen = armTotalLen * 0.46;
@@ -817,9 +809,14 @@ export class HumanoidBuilder {
       const elbowR = S * 0.030 * (0.85 + bulk * 0.25);
       const wristR = S * 0.020 * (0.88 + bulk * 0.18);
 
+      // Glenoid / shoulder joint pivot positioned below the acromion shelf
+      const glenoidX = sign * (chestRx * 0.88 + deltR * 0.18);
+      const glenoidY = chestH * 0.78;
+      const acromionRise = chestH * 0.08; // Matches yClavicle - glenoidY on torso
+
       const upperArmBone = new THREE.Bone();
       upperArmBone.name = `${side}UpperArm`;
-      upperArmBone.position.set(sign * (chestRx * 0.90 + deltR * 0.22), chestH * 0.80, neckBaseZ * 0.55);
+      upperArmBone.position.set(glenoidX, glenoidY, neckBaseZ * 0.55);
       chestBone.add(upperArmBone);
       this.joints[`${side}UpperArm`] = upperArmBone;
 
@@ -829,20 +826,28 @@ export class HumanoidBuilder {
       upperArmBone.add(forearmBone);
       this.joints[`${side}Forearm`] = forearmBone;
 
-      const armBones = [upperArmBone, forearmBone];
+      const armBones = [chestBone, upperArmBone, forearmBone];
+
+      // Deltoid origin starts flush with the clavicle/acromion trapezius shelf (weighted to Chest)
+      // and sweeps smoothly outward over the lateral deltoid head into the upper arm shaft
       const armKeyRings = [
-        { y: -upperLen - foreLen,        rx: wristR * 0.84, rz: wristR * 1.08, weights: [[1, 1.0]] },
-        { y: -upperLen - foreLen * 0.65, rx: wristR * 1.05, rz: wristR * 1.18, weights: [[1, 1.0]] },
-        { y: -upperLen - foreLen * 0.28, rx: elbowR * 0.96, rz: elbowR * 1.02, weights: [[1, 0.96], [0, 0.04]] },
-        { y: -upperLen - foreLen * 0.08, rx: elbowR * 0.98, rz: elbowR * 0.98, weights: [[0, 0.35], [1, 0.65]] },
-        { y: -upperLen + upperLen * 0.08, rx: elbowR * 0.98, rz: elbowR * 0.98, weights: [[0, 0.68], [1, 0.32]] },
-        { y: -upperLen * 0.50,           rx: deltR * 0.88,  rz: deltR * 0.96, frontBulge: deltR * 0.18 * muscularity, backBulge: deltR * 0.12 * muscularity, weights: [[0, 1.0]] },
-        { y: -upperLen * 0.14,           rx: deltR * 1.06,  rz: deltR * 1.08, offsetX: sign * deltR * 0.08, weights: [[0, 1.0]] },
-        { y: deltR * 0.18,               rx: deltR * 0.94,  rz: deltR * 0.98, offsetX: -sign * deltR * 0.18, weights: [[0, 1.0]] },
-        { y: deltR * 0.52,               rx: deltR * 0.56,  rz: deltR * 0.68, offsetX: -sign * deltR * 0.46, weights: [[0, 1.0]] }
+        { y: -upperLen - foreLen,        rx: wristR * 0.84, rz: wristR * 1.08, weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen * 0.65, rx: wristR * 1.05, rz: wristR * 1.18, weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen * 0.28, rx: elbowR * 0.96, rz: elbowR * 1.02, weights: [[2, 0.96], [1, 0.04]] },
+        { y: -upperLen - foreLen * 0.08, rx: elbowR * 0.98, rz: elbowR * 0.98, weights: [[1, 0.35], [2, 0.65]] },
+        { y: -upperLen + upperLen * 0.08, rx: elbowR * 0.98, rz: elbowR * 0.98, weights: [[1, 0.68], [2, 0.32]] },
+        { y: -upperLen * 0.52,           rx: deltR * 0.88,  rz: deltR * 0.96, frontBulge: deltR * 0.18 * muscularity, backBulge: deltR * 0.12 * muscularity, weights: [[1, 1.0]] },
+        // Axillary / lower deltoid insertion (blends chest pec/lat fold into upper arm)
+        { y: -upperLen * 0.22,           rx: deltR * 1.05,  rz: deltR * 1.08, offsetX: sign * deltR * 0.06, weights: [[0, 0.14], [1, 0.86]] },
+        // Lateral deltoid fullness at mid-glenoid level
+        { y: 0.0,                        rx: deltR * 1.06,  rz: deltR * 1.12, offsetX: -sign * deltR * 0.08, weights: [[0, 0.36], [1, 0.64]] },
+        // Acromion / superior deltoid cap flush with the trapezius slope
+        { y: acromionRise * 0.68,        rx: deltR * 0.86,  rz: deltR * 0.96, offsetX: -sign * deltR * 0.36, weights: [[0, 0.68], [1, 0.32]] },
+        // Clavicle & scapular spine origin tucked seamlessly into the trapezius yoke
+        { y: acromionRise + deltR * 0.06, rx: deltR * 0.42, rz: deltR * 0.64, offsetX: -sign * (deltR * 0.78 + chestRx * 0.12), weights: [[0, 0.88], [1, 0.12]] }
       ];
 
-      const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, 64), 36, true);
+      const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, 72), 40, true);
       upperArmBone.add(
         this._makeOutlinedSkinnedMesh(armGeo, skinMat, armBones, `${side}ArmSkinnedMesh`)
       );

@@ -27,7 +27,7 @@ const state = {
   pose: structuredClone(BUILTIN_POSES["Standing"]),
   customPoses: loadCustomPoses(),
   proxyMode: "humanoid",
-  headGroupOpen: false
+  headGroupOpen: true
 };
 
 const viewport = document.getElementById("viewport");
@@ -127,29 +127,34 @@ function createParamControl(def) {
 function renderParamSliders() {
   paramSlidersEl.innerHTML = "";
 
-  const headDetails = document.createElement("details");
-  headDetails.className = "param-group-details";
-  if (state.headGroupOpen) headDetails.open = true;
-  headDetails.innerHTML = `
-    <summary class="param-group-summary">Head &amp; Face</summary>
-    <div class="param-group-body"></div>
-  `;
-  headDetails.addEventListener("toggle", () => {
-    state.headGroupOpen = headDetails.open;
-  });
-  const headBody = headDetails.querySelector(".param-group-body");
+  const bodyParams = PARAM_SCHEMA.filter((d) => !d.group);
+  const headParams = PARAM_SCHEMA.filter((d) => d.group === "head");
 
-  for (const def of PARAM_SCHEMA) {
-    const controlEl = createParamControl(def);
-    if (def.group === "head") {
-      headBody.appendChild(controlEl);
-    } else {
-      paramSlidersEl.appendChild(controlEl);
-    }
+  for (const def of bodyParams) {
+    paramSlidersEl.appendChild(createParamControl(def));
   }
 
-  if (headBody.children.length > 0) {
-    paramSlidersEl.appendChild(headDetails);
+  if (headParams.length > 0) {
+    const details = document.createElement("details");
+    details.className = "param-group-details";
+    details.open = state.headGroupOpen;
+
+    const summary = document.createElement("summary");
+    summary.textContent = "Head & Face Settings";
+    details.appendChild(summary);
+
+    const inner = document.createElement("div");
+    inner.className = "param-group-body";
+    for (const def of headParams) {
+      inner.appendChild(createParamControl(def));
+    }
+    details.appendChild(inner);
+
+    details.addEventListener("toggle", () => {
+      state.headGroupOpen = details.open;
+    });
+
+    paramSlidersEl.appendChild(details);
   }
 }
 

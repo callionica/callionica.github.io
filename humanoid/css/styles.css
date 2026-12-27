@@ -182,48 +182,46 @@ fieldset:disabled {
 
 .param-group-details {
   background: #14171d;
-  border: 1px solid #2b3240;
+  border: 1px solid #262b36;
   border-radius: 8px;
   margin-top: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   overflow: hidden;
 }
 
-.param-group-summary {
-  list-style: none;
-  padding: 9px 12px;
+.param-group-details summary {
+  padding: 9px 11px;
   font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.7px;
   color: #8ab4f8;
   cursor: pointer;
+  user-select: none;
+  list-style: none;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  user-select: none;
 }
 
-.param-group-summary::-webkit-details-marker {
+.param-group-details summary::-webkit-details-marker {
   display: none;
 }
 
-.param-group-summary::after {
-  content: "▸";
-  font-size: 12px;
+.param-group-details summary::after {
+  content: "\25B8";
+  font-size: 11px;
   color: #9aa0a6;
 }
 
-.param-group-details[open] .param-group-summary::after {
-  content: "▾";
+.param-group-details[open] summary::after {
+  content: "\25BE";
 }
 
-.param-group-details[open] .param-group-summary {
+.param-group-details[open] summary {
   border-bottom: 1px solid #262b36;
 }
 
 .param-group-body {
-  padding: 12px 12px 2px;
+  padding: 10px 11px 2px;
 }
 
 select, input[type="text"], input[type="date"], input[type="number"] {

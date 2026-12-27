@@ -11,15 +11,15 @@ export const PARAM_SCHEMA = [
   { key: "hipWidth", label: "Hip Width", min: 0.7, max: 1.5, step: 0.02, default: 0.92 },
   { key: "skinColor", label: "Body / Skin Colour", type: "color", default: "#d99b78" },
 
-  // Collapsible Head & Face Group
-  { key: "headRatio", group: "head", label: "Head / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.16 },
-  { key: "jawWidth", group: "head", label: "Jaw Width / Head Width", min: 0.40, max: 1.15, step: 0.01, default: 0.78 },
-  { key: "chinWidth", group: "head", label: "Chin Width / Head Width", min: 0.15, max: 0.85, step: 0.01, default: 0.42 },
-  { key: "eyeYRatio", group: "head", label: "Eye Vertical / Head Height", min: 0.15, max: 0.85, step: 0.01, default: 0.50 },
-  { key: "eyeSeparationRatio", group: "head", label: "Eye Separation / Head Width", min: 0.15, max: 0.75, step: 0.01, default: 0.36 },
-  { key: "eyeWidthRatio", group: "head", label: "Eye Width / Head Width", min: 0.06, max: 0.38, step: 0.01, default: 0.16 },
-  { key: "earYRatio", group: "head", label: "Ear Vertical / Head Height", min: 0.15, max: 0.85, step: 0.01, default: 0.44 },
-  { key: "mouthYRatio", group: "head", label: "Mouth Vertical / Head Height", min: 0.05, max: 0.60, step: 0.01, default: 0.22 }
+  // Collapsible Head & Face Settings group
+  { key: "headRatio", label: "Head / Shoulder Height", min: 0.1, max: 1.0, step: 0.01, default: 0.16, group: "head" },
+  { key: "jawWidth", label: "Jaw Width", min: 0.55, max: 1.45, step: 0.02, default: 1.02, group: "head" },
+  { key: "chinWidth", label: "Chin Width", min: 0.45, max: 1.55, step: 0.02, default: 1.04, group: "head" },
+  { key: "eyeYRatio", label: "Eye Vertical / Head Height", min: 0.15, max: 0.85, step: 0.01, default: 0.50, group: "head" },
+  { key: "eyeSeparationRatio", label: "Eye Separation / Head Width", min: 0.15, max: 0.75, step: 0.01, default: 0.36, group: "head" },
+  { key: "eyeWidthRatio", label: "Eye Width / Head Width", min: 0.06, max: 0.38, step: 0.01, default: 0.16, group: "head" },
+  { key: "earYRatio", label: "Ear Vertical / Head Height", min: 0.15, max: 0.85, step: 0.01, default: 0.44, group: "head" },
+  { key: "mouthYRatio", label: "Mouth Vertical / Head Height", min: 0.05, max: 0.60, step: 0.01, default: 0.22, group: "head" }
 ];
 
 export const MODEL_PRESETS = {
@@ -35,8 +35,8 @@ export const MODEL_PRESETS = {
     muscularity: 0.60,
     shoulderWidth: 1.08,
     hipWidth: 0.92,
-    jawWidth: 0.78,
-    chinWidth: 0.42,
+    jawWidth: 1.02,
+    chinWidth: 1.04,
     eyeYRatio: 0.50,
     eyeSeparationRatio: 0.36,
     eyeWidthRatio: 0.16,
@@ -56,8 +56,8 @@ export const MODEL_PRESETS = {
     muscularity: 0.35,
     shoulderWidth: 0.88,
     hipWidth: 1.12,
-    jawWidth: 0.68,
-    chinWidth: 0.34,
+    jawWidth: 0.86,
+    chinWidth: 0.82,
     eyeYRatio: 0.49,
     eyeSeparationRatio: 0.37,
     eyeWidthRatio: 0.17,
@@ -77,8 +77,8 @@ export const MODEL_PRESETS = {
     muscularity: 1.45,
     shoulderWidth: 1.46,
     hipWidth: 1.04,
-    jawWidth: 0.90,
-    chinWidth: 0.50,
+    jawWidth: 1.24,
+    chinWidth: 1.28,
     eyeYRatio: 0.52,
     eyeSeparationRatio: 0.35,
     eyeWidthRatio: 0.14,
@@ -98,8 +98,8 @@ export const MODEL_PRESETS = {
     muscularity: 0.14,
     shoulderWidth: 0.74,
     hipWidth: 0.72,
-    jawWidth: 0.58,
-    chinWidth: 0.28,
+    jawWidth: 0.68,
+    chinWidth: 0.58,
     eyeYRatio: 0.44,
     eyeSeparationRatio: 0.46,
     eyeWidthRatio: 0.28,
