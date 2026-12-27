@@ -19,7 +19,7 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
   const keys = [
     "x", "y", "z", "rx", "rz", "offsetX", "offsetZ",
     "frontBulge", "backBulge", "jawSquare", "grooveFront", "grooveBack",
-    "clavicleRidge", "trapSlope",
+    "clavicleRidge", "trapBulge",
     "socketDepth", "socketX", "socketRx", "socketRy",
     "weights"
   ];
@@ -43,7 +43,7 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     const p2 = vals[i2];
     const p3 = vals[i3];
 
-    const t = 0.32;
+    const t = 0.30;
     const m1 = t * (p2 - p0);
     const m2 = t * (p3 - p1);
     const f2 = f * f;
@@ -112,8 +112,8 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
 }
 
 /**
- * Generates a high-resolution, outward-facing lofted BufferGeometry along either a
- * vertical Y axis or a curved 3D centerline spine (with perpendicular cross-section frames).
+ * Generates a high-resolution, outward-facing lofted BufferGeometry using torsion-free
+ * Parallel-Transport frames along 3D limb curves so cross-sections never twist or pinch.
  */
 function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweepAlongCurve = false) {
   const positions = [];
@@ -157,16 +157,31 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
     const T = new THREE.Vector3().subVectors(next, prev);
     if (T.lengthSq() < 1e-10) T.set(0, 1, 0);
     else T.normalize();
-
-    const refZ = new THREE.Vector3(0, 0, 1);
-    const N = new THREE.Vector3().crossVectors(T, refZ);
-    if (N.lengthSq() < 1e-8) N.set(1, 0, 0);
-    else N.normalize();
-    const B = new THREE.Vector3().crossVectors(N, T).normalize();
-
     tangents.push(T);
-    normals.push(N);
-    binormals.push(B);
+
+    if (i === 0) {
+      const refZ = new THREE.Vector3(0, 0, 1);
+      const N = new THREE.Vector3().crossVectors(T, refZ);
+      if (N.lengthSq() < 1e-8) N.set(1, 0, 0);
+      else N.normalize();
+      const B = new THREE.Vector3().crossVectors(N, T).normalize();
+      normals.push(N);
+      binormals.push(B);
+    } else {
+      const prevT = tangents[i - 1];
+      const prevN = normals[i - 1];
+      const axis = new THREE.Vector3().crossVectors(prevT, T);
+      let N = prevN.clone();
+      if (axis.lengthSq() > 1e-10) {
+        axis.normalize();
+        const angle = Math.acos(THREE.MathUtils.clamp(prevT.dot(T), -1, 1));
+        N.applyAxisAngle(axis, angle);
+      }
+      N.sub(T.clone().multiplyScalar(N.dot(T))).normalize();
+      const B = new THREE.Vector3().crossVectors(N, T).normalize();
+      normals.push(N);
+      binormals.push(B);
+    }
   }
 
   for (let i = 0; i < ringCount; i++) {
@@ -182,7 +197,7 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
     const grooveFront = r.grooveFront || 0;
     const grooveBack = r.grooveBack || 0;
     const clavicleRidge = r.clavicleRidge || 0;
-    const trapSlope = r.trapSlope || 0;
+    const trapBulge = r.trapBulge || 0;
     const socketDepth = r.socketDepth || 0;
 
     for (let j = 0; j <= radialSegments; j++) {
@@ -222,10 +237,10 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
         lz += latMask * Math.pow(sinT, 1.6) * clavicleRidge;
       }
 
-      if (trapSlope !== 0) {
-        const sideMask = Math.pow(Math.abs(cosT), 1.5);
-        const postBias = sinT < 0 ? 1.15 : 0.78;
-        ly += sideMask * postBias * trapSlope;
+      if (trapBulge !== 0) {
+        const latMask = Math.pow(Math.abs(cosT), 1.35);
+        const postBias = sinT < 0 ? 1.25 : 0.65;
+        ly += latMask * postBias * trapBulge;
       }
 
       let px = C.x + N.x * lx + B.x * lz;
@@ -451,18 +466,21 @@ export class HumanoidBuilder {
 
     const yPelvisTop = pelvisH * 0.42;
     const yChestBase = yPelvisTop + abdomenH;
-    const yAxilla = yChestBase + chestH * 0.56;
-    const yClavicle = yChestBase + chestH * 0.84;
+    const yAxilla = yChestBase + chestH * 0.54;
+    const yClavicle = yChestBase + chestH * 0.82;
     const yHeadBase = yClavicle + neckH * 0.86;
 
-    const bustBulge = fem * S * 0.029 * (0.85 + bulk * 0.2) + masc * S * 0.015 * muscularity;
-    const clavProminence = chestRz * (0.068 + (1.2 - Math.min(1.1, muscularity)) * 0.03);
+    const pecBulge = fem * S * 0.029 * (0.85 + bulk * 0.2) + masc * S * 0.022 * muscularity;
+    const latBulge = chestRz * (0.12 + muscularity * 0.14);
+    const trapMuscleScale = Math.max(0.1, muscularity);
+    const trapHeight = chestH * (0.04 + trapMuscleScale * 0.16);
+    const clavProminence = chestRz * (0.075 - Math.min(0.045, trapMuscleScale * 0.03));
 
     const headRx = headH * 0.36;
     const headRz = headH * 0.43;
     const headW = headRx * 2;
 
-    // --- 2. TORSO + TAPERED UPPER RIBCAGE + CERVICAL NECK COLUMN ---
+    // --- 2. TORSO + MUSCULAR TRAPEZIUS YOKE + CERVICAL NECK COLUMN ---
     const ySkullEntry = yHeadBase + headH * 0.24;
 
     const torsoNeckKeyRings = [
@@ -503,66 +521,69 @@ export class HumanoidBuilder {
         y: yPelvisTop + abdomenH * 0.45,
         rx: waistRx,
         rz: waistRz,
-        frontBulge: waistRz * (0.08 + muscularity * 0.08),
+        frontBulge: waistRz * (0.08 + muscularity * 0.10),
         backBulge: -waistRz * 0.07,
-        grooveFront: waistRz * (0.05 + muscularity * 0.05),
-        grooveBack: waistRz * 0.11,
+        grooveFront: waistRz * (0.05 + muscularity * 0.07),
+        grooveBack: waistRz * (0.11 + muscularity * 0.05),
         weights: [[1, 0.88], [2, 0.12]]
       },
       {
         y: yPelvisTop + abdomenH * 0.85,
-        rx: waistRx * 1.09,
+        rx: waistRx * 1.10,
         rz: waistRz * 1.05,
-        frontBulge: waistRz * 0.10,
-        grooveFront: waistRz * (0.06 + muscularity * 0.05),
-        grooveBack: waistRz * 0.11,
+        frontBulge: waistRz * (0.10 + muscularity * 0.06),
+        grooveFront: waistRz * (0.06 + muscularity * 0.06),
+        grooveBack: waistRz * (0.11 + muscularity * 0.05),
         weights: [[1, 0.45], [2, 0.55]]
       },
       {
         y: yChestBase + chestH * 0.24,
-        rx: chestRx * 0.86,
+        rx: chestRx * (0.86 + trapMuscleScale * 0.04),
         rz: chestRz * 0.96,
-        frontBulge: bustBulge * 0.48,
-        backBulge: chestRz * 0.12,
-        grooveFront: chestRz * (0.06 + muscularity * 0.05),
-        grooveBack: chestRz * 0.12,
+        frontBulge: pecBulge * 0.52,
+        backBulge: latBulge * 0.72,
+        grooveFront: chestRz * (0.06 + muscularity * 0.06),
+        grooveBack: chestRz * (0.12 + muscularity * 0.05),
         weights: [[1, 0.12], [2, 0.88]]
       },
       {
         y: yAxilla,
-        rx: chestRx * 0.94,
+        rx: chestRx * 0.95,
         rz: chestRz * 1.00,
-        frontBulge: bustBulge * 0.95,
-        backBulge: chestRz * 0.17,
-        grooveFront: chestRz * (0.08 + muscularity * 0.06),
-        grooveBack: chestRz * 0.11,
+        frontBulge: pecBulge,
+        backBulge: latBulge,
+        grooveFront: chestRz * (0.09 + muscularity * 0.07),
+        grooveBack: chestRz * (0.12 + muscularity * 0.05),
         weights: [[2, 1.0]]
       },
       {
         y: yClavicle,
-        rx: Math.max(neckR * 1.48, chestRx * 0.62),
-        rz: chestRz * 0.72,
+        rx: Math.max(neckR * 1.45, chestRx * (0.64 + trapMuscleScale * 0.06)),
+        rz: chestRz * (0.72 + trapMuscleScale * 0.06),
         offsetZ: neckBaseZ * 0.65,
         frontBulge: chestRz * 0.05,
-        backBulge: chestRz * 0.11,
+        backBulge: chestRz * (0.10 + trapMuscleScale * 0.14),
         grooveFront: chestRz * 0.16,
-        grooveBack: chestRz * 0.10,
+        grooveBack: chestRz * (0.10 + trapMuscleScale * 0.05),
         clavicleRidge: clavProminence,
-        weights: [[2, 0.86], [3, 0.14]]
+        trapBulge: trapHeight * 0.42,
+        weights: [[2, 0.84], [3, 0.16]]
       },
       {
-        y: yClavicle + neckH * 0.24,
-        rx: neckR * 1.18,
-        rz: neckR * 1.10,
-        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.24),
+        y: yClavicle + neckH * 0.28,
+        rx: neckR * (1.16 + trapMuscleScale * 0.34),
+        rz: neckR * (1.10 + trapMuscleScale * 0.22),
+        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.26),
+        backBulge: neckR * trapMuscleScale * 0.28,
         grooveFront: neckR * 0.09,
-        grooveBack: neckR * 0.11,
+        grooveBack: neckR * (0.11 + trapMuscleScale * 0.05),
+        trapBulge: trapHeight * 0.28,
         weights: [[2, 0.36], [3, 0.64]]
       },
       {
-        y: yClavicle + neckH * 0.58,
-        rx: neckR * 1.00,
-        rz: neckR * 1.02,
+        y: yClavicle + neckH * 0.60,
+        rx: neckR * (1.00 + trapMuscleScale * 0.10),
+        rz: neckR * (1.02 + trapMuscleScale * 0.08),
         offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.62),
         grooveBack: neckR * 0.09,
         weights: [[2, 0.08], [3, 0.88], [4, 0.04]]
@@ -599,7 +620,6 @@ export class HumanoidBuilder {
     hipsBone.add(
       this._makeOutlinedSkinnedMesh(shortsGeo, outfitMat, bodyBones, "PelvisShortsMesh")
     );
-
     // --- 3. CANTILEVERED HEAD & MANDIBLE SKINNED MESH ---
     const eyeYRatioClamped = eyeYRatio ?? 0.50;
     const eyeYPos = yHeadBase + headH * eyeYRatioClamped;
@@ -824,19 +844,23 @@ export class HumanoidBuilder {
       headBone.add(this._makeOutlinedMesh(earGeo, skinMat, `${side}EarMesh`));
     }
 
-    // --- 5. SPINE-SWEPT ARM + DELTOID + TRAPEZIUS-CLAVICLE BRIDGE (3-BONE SKINNED) ---
+    // --- 5. SEAMLESS GLENOID-BLENDED ARM, DELTOID & MUSCULAR TRAPEZIUS SWEEP ---
     const buildArm = (side) => {
       const sign = side === "Left" ? 1 : -1;
       const upperLen = armTotalLen * 0.46;
       const foreLen = armTotalLen * 0.38;
       const handLen = armTotalLen * 0.16;
 
-      const deltR = S * 0.044 * bulk;
-      const elbowR = S * 0.030 * (0.85 + bulk * 0.25);
-      const wristR = S * 0.020 * (0.88 + bulk * 0.18);
+      const deltR = S * 0.043 * (0.80 + muscularity * 0.34);
+      const bicepsRx = S * 0.032 * (0.82 + muscularity * 0.30);
+      const bicepsRz = S * 0.036 * (0.82 + muscularity * 0.34);
+      const elbowR = S * 0.027 * (0.86 + muscularity * 0.18);
+      const forearmR = S * 0.031 * (0.84 + muscularity * 0.26);
+      const wristRx = S * 0.017 * (0.88 + muscularity * 0.14);
+      const wristRz = S * 0.023 * (0.88 + muscularity * 0.14);
 
-      const glenoidX = sign * (chestRx * 0.86 + deltR * 0.22);
-      const glenoidY = chestH * 0.74;
+      const glenoidX = sign * (chestRx * 0.78 + deltR * 0.24);
+      const glenoidY = chestH * 0.73;
       const glenoidZ = neckBaseZ * 0.55;
 
       const upperArmBone = new THREE.Bone();
@@ -853,30 +877,31 @@ export class HumanoidBuilder {
 
       const armBones = [chestBone, upperArmBone, forearmBone];
 
-      const neckAnchorX = sign * neckR * 0.42 - glenoidX;
-      const neckAnchorY = (chestH * 0.84 + neckH * 0.34) - glenoidY;
-      const neckAnchorZ = (neckBaseZ * 0.85) - glenoidZ;
+      const trapPeakRise = deltR * (0.12 + trapMuscleScale * 0.48);
+      const neckAnchorX = sign * neckR * 0.36 - glenoidX;
+      const neckAnchorY = (chestH * 0.84 + neckH * (0.28 + trapMuscleScale * 0.32)) - glenoidY;
+      const neckAnchorZ = (neckBaseZ * 0.90) - glenoidZ;
 
-      const acromionX = -sign * deltR * 0.35;
-      const acromionY = deltR * 0.26;
-      const midTrapX = THREE.MathUtils.lerp(acromionX, neckAnchorX, 0.52);
-      const midTrapY = THREE.MathUtils.lerp(acromionY, neckAnchorY, 0.48) - deltR * 0.06;
+      const acromionX = -sign * deltR * 0.28;
+      const acromionY = deltR * 0.22 + trapPeakRise * 0.35;
+      const midTrapX = THREE.MathUtils.lerp(acromionX, neckAnchorX, 0.50);
+      const midTrapY = THREE.MathUtils.lerp(acromionY, neckAnchorY, 0.48) + trapPeakRise * 0.38;
 
       const armKeyRings = [
-        { x: 0, y: -upperLen - foreLen,        z: 0, rx: wristR * 0.84, rz: wristR * 1.08, weights: [[2, 1.0]] },
-        { x: 0, y: -upperLen - foreLen * 0.65, z: 0, rx: wristR * 1.05, rz: wristR * 1.18, weights: [[2, 1.0]] },
-        { x: 0, y: -upperLen - foreLen * 0.28, z: 0, rx: elbowR * 0.96, rz: elbowR * 1.02, weights: [[2, 0.96], [1, 0.04]] },
-        { x: 0, y: -upperLen - foreLen * 0.08, z: 0, rx: elbowR * 0.98, rz: elbowR * 0.98, weights: [[1, 0.35], [2, 0.65]] },
-        { x: 0, y: -upperLen + upperLen * 0.08, z: 0, rx: elbowR * 0.98, rz: elbowR * 0.98, weights: [[1, 0.68], [2, 0.32]] },
-        { x: 0, y: -upperLen * 0.52,           z: 0, rx: deltR * 0.88,  rz: deltR * 0.96, frontBulge: deltR * 0.18 * muscularity, backBulge: deltR * 0.12 * muscularity, weights: [[1, 1.0]] },
-        { x: sign * deltR * 0.05, y: -upperLen * 0.22, z: 0, rx: deltR * 1.04, rz: deltR * 1.08, weights: [[0, 0.14], [1, 0.86]] },
-        { x: -sign * deltR * 0.05, y: -deltR * 0.04, z: 0, rx: deltR * 1.06, rz: deltR * 1.12, weights: [[0, 0.34], [1, 0.66]] },
-        { x: acromionX, y: acromionY, z: neckAnchorZ * 0.35, rx: deltR * 0.92, rz: deltR * 1.04, backBulge: deltR * 0.12 * muscularity, weights: [[0, 0.66], [1, 0.34]] },
-        { x: midTrapX, y: midTrapY, z: neckAnchorZ * 0.72, rx: deltR * 0.76 * (0.88 + muscularity * 0.18), rz: Math.max(deltR * 0.92, chestRz * 0.54), backBulge: deltR * 0.14 * muscularity, weights: [[0, 0.90], [1, 0.10]] },
-        { x: neckAnchorX, y: neckAnchorY, z: neckAnchorZ, rx: neckR * 0.58, rz: neckR * 0.82, weights: [[0, 1.0]] }
+        { x: 0, y: -upperLen - foreLen,        z: 0, rx: wristRx, rz: wristRz, weights: [[2, 1.0]] },
+        { x: 0, y: -upperLen - foreLen * 0.65, z: 0, rx: forearmR * 0.76, rz: forearmR * 0.84, weights: [[2, 1.0]] },
+        { x: 0, y: -upperLen - foreLen * 0.25, z: 0, rx: forearmR * 0.98, rz: forearmR * 1.04, frontBulge: forearmR * 0.12 * muscularity, weights: [[2, 0.96], [1, 0.04]] },
+        { x: 0, y: -upperLen - foreLen * 0.07, z: 0, rx: elbowR * 0.96, rz: elbowR * 0.98, backBulge: elbowR * 0.10, weights: [[1, 0.35], [2, 0.65]] },
+        { x: 0, y: -upperLen + upperLen * 0.07, z: 0, rx: elbowR * 0.98, rz: elbowR * 1.00, backBulge: elbowR * 0.08, weights: [[1, 0.68], [2, 0.32]] },
+        { x: 0, y: -upperLen * 0.54,           z: 0, rx: bicepsRx, rz: bicepsRz, frontBulge: bicepsRz * (0.14 + muscularity * 0.24), backBulge: bicepsRz * (0.10 + muscularity * 0.18), weights: [[1, 1.0]] },
+        { x: sign * deltR * 0.06, y: -upperLen * 0.24, z: 0, rx: deltR * 0.94, rz: deltR * 1.02, frontBulge: deltR * 0.10 * muscularity, backBulge: deltR * 0.10 * muscularity, weights: [[0, 0.18], [1, 0.82]] },
+        { x: -sign * deltR * 0.02, y: -deltR * 0.02, z: 0, rx: deltR * 1.04, rz: deltR * 1.12, backBulge: deltR * 0.08 * muscularity, weights: [[0, 0.38], [1, 0.62]] },
+        { x: acromionX, y: acromionY, z: neckAnchorZ * 0.35, rx: deltR * 0.92, rz: Math.max(deltR * 1.04, chestRz * 0.62), backBulge: deltR * 0.14 * muscularity, weights: [[0, 0.68], [1, 0.32]] },
+        { x: midTrapX, y: midTrapY, z: neckAnchorZ * 0.72, rx: deltR * (0.64 + trapMuscleScale * 0.34), rz: Math.max(deltR * 0.90, chestRz * (0.50 + trapMuscleScale * 0.14)), backBulge: deltR * (0.08 + trapMuscleScale * 0.24), weights: [[0, 0.92], [1, 0.08]] },
+        { x: neckAnchorX, y: neckAnchorY, z: neckAnchorZ, rx: neckR * 0.56, rz: neckR * 0.82, weights: [[0, 1.0]] }
       ];
 
-      const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, 80, false), 40, true, true);
+      const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, 84, false), 44, true, true);
       upperArmBone.add(
         this._makeOutlinedSkinnedMesh(armGeo, skinMat, armBones, `${side}ArmSkinnedMesh`)
       );
@@ -888,18 +913,18 @@ export class HumanoidBuilder {
 
       const palmLen = handLen * 0.54;
       const palmKeyRings = [
-        { y: -palmLen,        rx: wristR * 0.52, rz: wristR * 1.32, offsetZ: wristR * 0.06 },
-        { y: -palmLen * 0.50, rx: wristR * 0.66, rz: wristR * 1.38, offsetZ: wristR * 0.04 },
-        { y: wristR * 0.10,   rx: wristR * 0.80, rz: wristR * 1.05 }
+        { y: -palmLen,        rx: wristRx * 0.62, rz: wristRz * 1.24, offsetZ: wristRz * 0.05 },
+        { y: -palmLen * 0.50, rx: wristRx * 0.78, rz: wristRz * 1.30, offsetZ: wristRz * 0.04 },
+        { y: wristRz * 0.10,  rx: wristRx * 0.94, rz: wristRz * 0.98 }
       ];
       const palmGeo = createLoftedGeometry(subdivideRings(palmKeyRings, 16), 24, false);
       handGroup.add(this._makeOutlinedMesh(palmGeo, skinMat, `${side}PalmMesh`));
 
       const fingerSpecs = [
-        { name: "Index",  zOff:  wristR * 0.92, len: handLen * 0.44, r: wristR * 0.21, curl: 0.18 },
-        { name: "Middle", zOff:  wristR * 0.31, len: handLen * 0.48, r: wristR * 0.22, curl: 0.22 },
-        { name: "Ring",   zOff: -wristR * 0.31, len: handLen * 0.44, r: wristR * 0.20, curl: 0.26 },
-        { name: "Pinky",  zOff: -wristR * 0.88, len: handLen * 0.35, r: wristR * 0.17, curl: 0.30 }
+        { name: "Index",  zOff:  wristRz * 0.86, len: handLen * 0.44, r: wristRz * 0.19, curl: 0.18 },
+        { name: "Middle", zOff:  wristRz * 0.29, len: handLen * 0.48, r: wristRz * 0.20, curl: 0.22 },
+        { name: "Ring",   zOff: -wristRz * 0.29, len: handLen * 0.44, r: wristRz * 0.18, curl: 0.26 },
+        { name: "Pinky",  zOff: -wristRz * 0.82, len: handLen * 0.35, r: wristRz * 0.16, curl: 0.30 }
       ];
 
       for (const f of fingerSpecs) {
@@ -923,12 +948,12 @@ export class HumanoidBuilder {
 
       const thumbGroup = new THREE.Group();
       thumbGroup.name = `${side}Thumb`;
-      thumbGroup.position.set(-sign * wristR * 0.28, -palmLen * 0.46, wristR * 1.12);
+      thumbGroup.position.set(-sign * wristRx * 0.32, -palmLen * 0.46, wristRz * 1.05);
       thumbGroup.rotation.set(0.46, 0, -sign * 0.26);
       handGroup.add(thumbGroup);
 
       const thumbLen = handLen * 0.42;
-      const thumbR = wristR * 0.25;
+      const thumbR = wristRz * 0.23;
       const thumbGeo = createLoftedGeometry(
         subdivideRings([
           { y: -thumbLen,        rx: thumbR * 0.68, rz: thumbR * 0.68 },
