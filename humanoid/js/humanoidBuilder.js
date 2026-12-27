@@ -18,8 +18,8 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
 
   const keys = [
     "x", "y", "z", "rx", "rz", "offsetX", "offsetZ",
-    "frontBulge", "backBulge", "pecSpread", "jawSquare", "grooveFront", "grooveBack",
-    "clavicleRidge", "trapBulge", "glenoidIndent", "hipIndent", "malleolusBulge", "patellaBulge",
+    "frontBulge", "backBulge", "pecSpread", "scapulaBulge", "jawSquare", "grooveFront", "grooveBack",
+    "clavicleRidge", "glenoidIndent", "hipIndent", "malleolusBulge", "patellaBulge",
     "socketDepth", "socketX", "socketRx", "socketRy",
     "weights"
   ];
@@ -43,7 +43,7 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     const p2 = vals[i2];
     const p3 = vals[i3];
 
-    const t = 0.30;
+    const t = 0.25;
     const m1 = t * (p2 - p0);
     const m2 = t * (p3 - p1);
     const f2 = f * f;
@@ -194,11 +194,11 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
     const frontBulge = r.frontBulge || 0;
     const backBulge = r.backBulge || 0;
     const pecSpread = r.pecSpread || 0;
+    const scapulaBulge = r.scapulaBulge || 0;
     const jawSquare = r.jawSquare || 0;
     const grooveFront = r.grooveFront || 0;
     const grooveBack = r.grooveBack || 0;
     const clavicleRidge = r.clavicleRidge || 0;
-    const trapBulge = r.trapBulge || 0;
     const glenoidIndent = r.glenoidIndent || 0;
     const hipIndent = r.hipIndent || 0;
     const malleolusBulge = r.malleolusBulge || 0;
@@ -212,7 +212,6 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
       const sinT = Math.sin(theta);
 
       let lx = cosT * r.rx;
-      let ly = 0;
       let lz = sinT * r.rz;
 
       if (glenoidIndent !== 0) {
@@ -241,13 +240,16 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
         lz -= Math.pow(-sinT, 1.55) * backBulge;
       }
 
-      if (pecSpread !== 0) {
-        const pecLobe = Math.sin(Math.min(1, Math.abs(cosT) * 1.15) * Math.PI);
-        if (sinT > 0.1) {
-          lz += pecLobe * Math.pow(sinT, 1.2) * pecSpread;
-        } else if (sinT < -0.1) {
-          lz -= pecLobe * Math.pow(-sinT, 1.2) * pecSpread * 0.72;
-        }
+      // Broad anterior pectoral contour
+      if (sinT > 0.1 && pecSpread !== 0) {
+        const pecLobe = Math.sin(Math.min(1, Math.abs(cosT) * 1.12) * Math.PI);
+        lz += pecLobe * Math.pow(sinT, 1.25) * pecSpread;
+      }
+
+      // Paired posterior scapular / infraspinatus & teres relief (flanking the spinal furrow)
+      if (sinT < -0.15 && scapulaBulge !== 0) {
+        const scapWave = Math.sin(Math.min(1, Math.abs(cosT) * 1.18) * Math.PI);
+        lz -= Math.pow(scapWave, 1.25) * Math.pow(-sinT, 1.45) * scapulaBulge;
       }
 
       if (sinT > 0.1 && jawSquare !== 0) {
@@ -271,17 +273,8 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
         lz += latMask * Math.pow(sinT, 1.6) * clavicleRidge;
       }
 
-      if (trapBulge !== 0) {
-        const pairWave = Math.sin(Math.min(1, Math.abs(cosT) * 1.12) * Math.PI);
-        const postBias = sinT < 0 ? 1.35 : 0.40;
-        ly += Math.pow(pairWave, 1.15) * postBias * trapBulge;
-        if (sinT < 0) {
-          lz -= Math.pow(pairWave, 1.2) * Math.pow(-sinT, 1.3) * trapBulge * 0.65;
-        }
-      }
-
       let px = C.x + N.x * lx + B.x * lz;
-      let py = C.y + N.y * lx + B.y * lz + ly;
+      let py = C.y + N.y * lx + B.y * lz;
       let pz = C.z + N.z * lx + B.z * lz;
 
       if (sinT > 0.25 && socketDepth > 0 && r.socketX > 0 && r.socketRx > 0) {
@@ -523,29 +516,30 @@ export class HumanoidBuilder {
 
     const yPelvisTop = pelvisH * 0.42;
     const yChestBase = yPelvisTop + abdomenH;
-    const yAxilla = yChestBase + chestH * 0.54;
-    const yClavicle = yChestBase + chestH * 0.82;
+    const yAxilla = yChestBase + chestH * 0.50;
+    const yClavicle = yChestBase + chestH * 0.80;
     const yHeadBase = yClavicle + neckH * 0.86;
 
-    // Muscularity-driven pectoral, latissimus, and trapezius yoke volume
-    const pecBulge = fem * S * 0.029 * (0.85 + bulk * 0.2) + masc * S * 0.024 * muscularity;
-    const pecLateralSweep = chestRz * (0.10 + muscularity * 0.14);
-    const latBulge = chestRz * (0.12 + muscularity * 0.16);
-    const trapMuscleScale = Math.max(0.1, muscularity);
-    // Clamped to neckH so massive traps never overshoot the base of the skull on short-neck presets
-    const trapHeight = Math.min(neckH * 0.65, chestH * (0.05 + trapMuscleScale * 0.15));
-    const clavProminence = chestRz * (0.075 - Math.min(0.045, trapMuscleScale * 0.03));
+    // Muscularity-scaled pectoral, latissimus, and mid-thorax scapular relief (soft on slender, sculpted on muscular)
+    const muscNorm = THREE.MathUtils.clamp((muscularity - 0.1) / 1.4, 0, 1);
+    const pecBulge = fem * S * 0.028 * (0.85 + bulk * 0.18) + masc * S * 0.024 * muscNorm;
+    const pecLateralSweep = chestRz * (0.04 + muscNorm * 0.16);
+    const latBulge = chestRz * (0.04 + muscNorm * 0.18);
+    const scapulaRelief = chestRz * (0.015 + Math.pow(muscNorm, 1.15) * 0.14);
+    const clavProminence = chestRz * (0.02 + muscNorm * 0.045);
 
     const headRx = headH * 0.36;
     const headRz = headH * 0.43;
     const headW = headRx * 2;
 
-    // --- 2. UNIFIED TORSO + GRADUAL UPPER-CHEST/BACK SHOULDER RAMP + CERVICAL NECK ---
+    // --- 2. UNIFIED TORSO + DIAGONAL SHOULDER-TO-NECK SLOPE + MID-THORAX SCAPULAE ---
     const ySkullEntry = yHeadBase + headH * 0.24;
-    const yUpperChest = THREE.MathUtils.lerp(yAxilla, yClavicle, 0.54);
-    const acromionRx = Math.max(neckRx * 1.42, chestRx * (0.76 + trapMuscleScale * 0.06));
-    const lowTrapRx = THREE.MathUtils.lerp(acromionRx, neckRx * (1.14 + trapMuscleScale * 0.22), 0.52);
-    const midTrapRx = THREE.MathUtils.lerp(lowTrapRx, neckRx * (1.02 + trapMuscleScale * 0.08), 0.65);
+    const yUpperChest = THREE.MathUtils.lerp(yAxilla, yClavicle, 0.52);
+
+    // Continuous diagonal taper from axilla -> upper chest -> clavicle -> trapezius -> neck (no flat shelf!)
+    const acromionRx = THREE.MathUtils.lerp(chestRx * 0.94, neckRx * (1.28 + muscNorm * 0.26), 0.58);
+    const lowTrapRx = THREE.MathUtils.lerp(acromionRx, neckRx * (1.08 + muscNorm * 0.16), 0.55);
+    const midNeckRx = THREE.MathUtils.lerp(lowTrapRx, neckRx * 0.98, 0.72);
 
     const torsoNeckKeyRings = [
       {
@@ -588,99 +582,97 @@ export class HumanoidBuilder {
         y: yPelvisTop + abdomenH * 0.45,
         rx: waistRx,
         rz: waistRz,
-        frontBulge: waistRz * (0.08 + muscularity * 0.10),
-        backBulge: -waistRz * 0.07,
-        grooveFront: waistRz * (0.05 + muscularity * 0.07),
-        grooveBack: waistRz * (0.11 + muscularity * 0.05),
+        frontBulge: waistRz * (0.06 + muscNorm * 0.12),
+        backBulge: -waistRz * 0.06,
+        grooveFront: waistRz * (0.04 + muscNorm * 0.08),
+        grooveBack: waistRz * (0.08 + muscNorm * 0.08),
         weights: [[1, 0.88], [2, 0.12]]
       },
       {
         y: yPelvisTop + abdomenH * 0.85,
         rx: diaphragmRx,
         rz: diaphragmRz,
-        frontBulge: diaphragmRz * (0.08 + muscularity * 0.06),
-        grooveFront: diaphragmRz * (0.06 + muscularity * 0.06),
-        grooveBack: diaphragmRz * (0.11 + muscularity * 0.05),
+        frontBulge: diaphragmRz * (0.06 + muscNorm * 0.08),
+        grooveFront: diaphragmRz * (0.05 + muscNorm * 0.07),
+        grooveBack: diaphragmRz * (0.08 + muscNorm * 0.08),
         weights: [[1, 0.45], [2, 0.55]]
       },
       // Lower ribcage & V-taper latissimus dorsi
       {
-        y: yChestBase + chestH * 0.24,
-        rx: chestRx * (0.88 + trapMuscleScale * 0.03),
-        rz: chestRz * 0.96,
-        frontBulge: pecBulge * 0.55,
-        backBulge: latBulge * 0.74,
-        pecSpread: pecLateralSweep * 0.65,
-        grooveFront: chestRz * (0.06 + muscularity * 0.06),
-        grooveBack: chestRz * (0.12 + muscularity * 0.05),
+        y: yChestBase + chestH * 0.22,
+        rx: chestRx * (0.87 + muscNorm * 0.04),
+        rz: chestRz * 0.95,
+        frontBulge: pecBulge * 0.52,
+        backBulge: latBulge * 0.68,
+        pecSpread: pecLateralSweep * 0.58,
+        scapulaBulge: scapulaRelief * 0.42,
+        grooveFront: chestRz * (0.05 + muscNorm * 0.07),
+        grooveBack: chestRz * (0.08 + muscNorm * 0.08),
         glenoidIndent: chestRx * 0.03,
         weights: [[1, 0.12], [2, 0.88]]
       },
-      // Mid-chest / pectoralis major, lateral pec sweep & glenoid socket seat
+      // Mid-thorax (true anatomical level of pectorals and scapulae)
       {
         y: yAxilla,
-        rx: chestRx * 0.96,
-        rz: chestRz * 1.00,
-        offsetZ: neckBaseZ * 0.12,
+        rx: chestRx * 0.95,
+        rz: chestRz * 0.98,
+        offsetZ: neckBaseZ * 0.14,
         frontBulge: pecBulge,
-        backBulge: latBulge,
+        backBulge: latBulge * 0.82,
         pecSpread: pecLateralSweep,
-        grooveFront: chestRz * (0.09 + muscularity * 0.07),
-        grooveBack: chestRz * (0.12 + muscularity * 0.05),
+        scapulaBulge: scapulaRelief,
+        grooveFront: chestRz * (0.07 + muscNorm * 0.08),
+        grooveBack: chestRz * (0.08 + muscNorm * 0.09),
         glenoidIndent: chestRx * 0.09,
         weights: [[2, 1.0]]
       },
-      // Upper chest / infraclavicular pectorals & upper scapulae (prevents front/back shelf)
+      // Upper chest / infraclavicular slope (tapers inward & upward smoothly, no flat top)
       {
         y: yUpperChest,
-        rx: chestRx * 0.90,
-        rz: chestRz * 0.92,
-        offsetZ: neckBaseZ * 0.36,
-        frontBulge: pecBulge * 0.58,
-        backBulge: latBulge * 0.68,
-        pecSpread: pecLateralSweep * 0.62,
-        grooveFront: chestRz * 0.12,
-        grooveBack: chestRz * 0.11,
-        glenoidIndent: chestRx * 0.07,
-        weights: [[2, 0.95], [3, 0.05]]
+        rx: chestRx * 0.80,
+        rz: chestRz * 0.82,
+        offsetZ: neckBaseZ * 0.42,
+        frontBulge: pecBulge * 0.42,
+        backBulge: latBulge * 0.36,
+        pecSpread: pecLateralSweep * 0.38,
+        scapulaBulge: scapulaRelief * 0.32,
+        grooveFront: chestRz * (0.08 + muscNorm * 0.05),
+        grooveBack: chestRz * (0.07 + muscNorm * 0.06),
+        glenoidIndent: chestRx * 0.05,
+        weights: [[2, 0.92], [3, 0.08]]
       },
-      // Clavicle & Acromion transition (smoothly sloped shoulder line, no flat ledge)
+      // Clavicle & Trapezius base (continuous diagonal human shoulder slope into neck)
       {
         y: yClavicle,
         rx: acromionRx,
-        rz: chestRz * (0.82 + trapMuscleScale * 0.04),
-        offsetZ: neckBaseZ * 0.64,
-        frontBulge: pecBulge * 0.18 + chestRz * 0.04,
-        backBulge: latBulge * 0.34 + chestRz * (0.08 + trapMuscleScale * 0.08),
-        pecSpread: pecLateralSweep * 0.25,
-        grooveFront: chestRz * 0.14,
-        grooveBack: chestRz * (0.10 + trapMuscleScale * 0.04),
+        rz: THREE.MathUtils.lerp(chestRz * 0.68, neckRz * 1.12, 0.42),
+        offsetZ: neckBaseZ * 0.74,
+        frontBulge: chestRz * (0.02 + muscNorm * 0.03),
+        backBulge: chestRz * (0.03 + muscNorm * 0.09),
+        grooveFront: chestRz * (0.09 + muscNorm * 0.05),
+        grooveBack: chestRz * (0.06 + muscNorm * 0.06),
         clavicleRidge: clavProminence,
-        trapBulge: trapHeight * 0.38,
-        glenoidIndent: chestRx * 0.03,
-        weights: [[2, 0.82], [3, 0.18]]
+        weights: [[2, 0.76], [3, 0.24]]
       },
-      // Lower Trapezius Yoke Slope (gradual human shoulder-to-neck angle)
+      // Lower Trapezius ramp
       {
-        y: yClavicle + neckH * 0.22,
-        rx: Math.min(chestRx * 0.78, lowTrapRx),
-        rz: Math.min(chestRz * 0.74, THREE.MathUtils.lerp(chestRz * 0.78, neckRz * 1.06, 0.55)),
-        offsetZ: THREE.MathUtils.lerp(neckBaseZ * 0.75, neckTopZ, 0.24),
-        backBulge: Math.min(chestRz * 0.14, neckRz * (0.12 + trapMuscleScale * 0.18)),
-        grooveFront: neckRz * 0.08,
-        grooveBack: neckRz * (0.10 + trapMuscleScale * 0.04),
-        trapBulge: trapHeight * 0.26,
-        weights: [[2, 0.44], [3, 0.56]]
+        y: yClavicle + neckH * 0.24,
+        rx: lowTrapRx,
+        rz: Math.min(chestRz * 0.70, neckRz * (1.04 + muscNorm * 0.14)),
+        offsetZ: THREE.MathUtils.lerp(neckBaseZ * 0.82, neckTopZ, 0.26),
+        backBulge: neckRz * muscNorm * 0.14,
+        grooveFront: neckRz * 0.06,
+        grooveBack: neckRz * (0.06 + muscNorm * 0.05),
+        weights: [[2, 0.36], [3, 0.64]]
       },
-      // Upper Trapezius / Mid-Neck Blend
+      // Mid-neck column
       {
-        y: yClavicle + neckH * 0.54,
-        rx: Math.min(chestRx * 0.64, midTrapRx),
-        rz: Math.min(chestRz * 0.70, neckRz * (1.00 + trapMuscleScale * 0.06)),
-        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.60),
-        backBulge: neckRz * trapMuscleScale * 0.08,
-        grooveBack: neckRz * 0.08,
-        weights: [[2, 0.10], [3, 0.86], [4, 0.04]]
+        y: yClavicle + neckH * 0.56,
+        rx: midNeckRx,
+        rz: Math.min(chestRz * 0.68, neckRz * (1.00 + muscNorm * 0.05)),
+        offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.62),
+        grooveBack: neckRz * 0.06,
+        weights: [[2, 0.08], [3, 0.88], [4, 0.04]]
       },
       // Upper neck at hyoid / under-chin level
       {
@@ -688,7 +680,7 @@ export class HumanoidBuilder {
         rx: neckRx * 0.96,
         rz: neckRz * 0.98,
         offsetZ: neckTopZ,
-        grooveBack: neckRz * 0.06,
+        grooveBack: neckRz * 0.05,
         weights: [[3, 0.72], [4, 0.28]]
       },
       // Neck column terminates inside posterior cranium base
@@ -958,7 +950,7 @@ export class HumanoidBuilder {
       const wristRz = S * 0.0215 * (0.88 + muscularity * 0.12);
 
       const glenoidX = sign * (chestRx * 0.78 + deltR * 0.16);
-      const glenoidY = chestH * 0.73;
+      const glenoidY = chestH * 0.72;
       const glenoidZ = neckBaseZ * 0.55;
 
       const upperArmBone = new THREE.Bone();
@@ -1004,9 +996,9 @@ export class HumanoidBuilder {
         // Lateral deltoid belly (3-headed cap)
         { y: -deltR * 0.02,                        rx: deltR * 1.08, rz: deltR * 1.16, offsetX: -sign * deltR * 0.04, frontBulge: deltR * 0.08 * muscularity, backBulge: deltR * 0.10 * muscularity, weights: [[0, 0.36], [1, 0.64]] },
         // Upper deltoid dome curving smoothly under the acromion
-        { y:  deltR * 0.44,                        rx: deltR * 0.86, rz: deltR * 0.96, offsetX: -sign * deltR * 0.24, weights: [[0, 0.68], [1, 0.32]] },
-        // Rounded deltoid cap apex tucked cleanly inside the acromion/trapezius yoke
-        { y:  deltR * 0.72,                        rx: deltR * 0.36, rz: deltR * 0.44, offsetX: -sign * deltR * 0.52, weights: [[0, 0.90], [1, 0.10]] }
+        { y:  deltR * 0.42,                        rx: deltR * 0.86, rz: deltR * 0.96, offsetX: -sign * deltR * 0.26, weights: [[0, 0.68], [1, 0.32]] },
+        // Rounded deltoid cap apex tucked cleanly inside the acromion/trapezius slope
+        { y:  deltR * 0.68,                        rx: deltR * 0.36, rz: deltR * 0.44, offsetX: -sign * deltR * 0.54, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
       const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, 96, true), 44, true, false);
