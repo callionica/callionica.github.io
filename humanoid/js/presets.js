@@ -19,7 +19,11 @@ export const PARAM_SCHEMA = [
   { key: "eyeSeparationRatio", label: "Eye Separation / Head Width", min: 0.15, max: 0.75, step: 0.01, default: 0.36, group: "head" },
   { key: "eyeWidthRatio", label: "Eye Width / Head Width", min: 0.06, max: 0.38, step: 0.01, default: 0.16, group: "head" },
   { key: "earYRatio", label: "Ear Vertical / Head Height", min: 0.15, max: 0.85, step: 0.01, default: 0.44, group: "head" },
-  { key: "mouthYRatio", label: "Mouth Vertical / Head Height", min: 0.05, max: 0.60, step: 0.01, default: 0.22, group: "head" }
+  { key: "mouthYRatio", label: "Mouth Vertical / Head Height", min: 0.05, max: 0.60, step: 0.01, default: 0.22, group: "head" },
+
+  // Collapsible Hand Settings group
+  { key: "palmWidth", label: "Palm Width", min: 0.60, max: 1.50, step: 0.02, default: 1.04, group: "hand" },
+  { key: "fingerLength", label: "Finger Length", min: 0.60, max: 1.50, step: 0.02, default: 1.02, group: "hand" }
 ];
 
 export const MODEL_PRESETS = {
@@ -42,6 +46,8 @@ export const MODEL_PRESETS = {
     eyeWidthRatio: 0.16,
     earYRatio: 0.44,
     mouthYRatio: 0.22,
+    palmWidth: 1.04,
+    fingerLength: 1.02,
     skinColor: "#d99b78"
   },
   "Adult Woman": {
@@ -63,6 +69,8 @@ export const MODEL_PRESETS = {
     eyeWidthRatio: 0.17,
     earYRatio: 0.44,
     mouthYRatio: 0.22,
+    palmWidth: 0.92,
+    fingerLength: 0.98,
     skinColor: "#e6b093"
   },
   "Hench Beast": {
@@ -84,6 +92,8 @@ export const MODEL_PRESETS = {
     eyeWidthRatio: 0.14,
     earYRatio: 0.46,
     mouthYRatio: 0.21,
+    palmWidth: 1.26,
+    fingerLength: 1.08,
     skinColor: "#c47d58"
   },
   "Roswell": {
@@ -105,6 +115,8 @@ export const MODEL_PRESETS = {
     eyeWidthRatio: 0.28,
     earYRatio: 0.38,
     mouthYRatio: 0.14,
+    palmWidth: 0.84,
+    fingerLength: 1.36,
     skinColor: "#8fb888"
   }
 };
@@ -115,7 +127,6 @@ export const BONE_NAMES = [
   "LeftThigh", "LeftCalf", "RightThigh", "RightCalf"
 ];
 
-// Euler angles in degrees [x, y, z]
 export const BUILTIN_POSES = {
   "Standing": {
     Hips: [0, 0, 0],

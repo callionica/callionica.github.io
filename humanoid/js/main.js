@@ -27,7 +27,8 @@ const state = {
   pose: structuredClone(BUILTIN_POSES["Standing"]),
   customPoses: loadCustomPoses(),
   proxyMode: "humanoid",
-  headGroupOpen: true
+  headGroupOpen: true,
+  handGroupOpen: true
 };
 
 const viewport = document.getElementById("viewport");
@@ -124,37 +125,51 @@ function createParamControl(def) {
   return wrap;
 }
 
+function buildCollapsibleGroup(title, defs, isOpen, onToggle) {
+  const details = document.createElement("details");
+  details.className = "param-group-details";
+  details.open = isOpen;
+
+  const summary = document.createElement("summary");
+  summary.textContent = title;
+  details.appendChild(summary);
+
+  const inner = document.createElement("div");
+  inner.className = "param-group-body";
+  for (const def of defs) {
+    inner.appendChild(createParamControl(def));
+  }
+  details.appendChild(inner);
+
+  details.addEventListener("toggle", () => onToggle(details.open));
+  return details;
+}
+
 function renderParamSliders() {
   paramSlidersEl.innerHTML = "";
 
   const bodyParams = PARAM_SCHEMA.filter((d) => !d.group);
   const headParams = PARAM_SCHEMA.filter((d) => d.group === "head");
+  const handParams = PARAM_SCHEMA.filter((d) => d.group === "hand");
 
   for (const def of bodyParams) {
     paramSlidersEl.appendChild(createParamControl(def));
   }
 
   if (headParams.length > 0) {
-    const details = document.createElement("details");
-    details.className = "param-group-details";
-    details.open = state.headGroupOpen;
+    paramSlidersEl.appendChild(
+      buildCollapsibleGroup("Head & Face Settings", headParams, state.headGroupOpen, (open) => {
+        state.headGroupOpen = open;
+      })
+    );
+  }
 
-    const summary = document.createElement("summary");
-    summary.textContent = "Head & Face Settings";
-    details.appendChild(summary);
-
-    const inner = document.createElement("div");
-    inner.className = "param-group-body";
-    for (const def of headParams) {
-      inner.appendChild(createParamControl(def));
-    }
-    details.appendChild(inner);
-
-    details.addEventListener("toggle", () => {
-      state.headGroupOpen = details.open;
-    });
-
-    paramSlidersEl.appendChild(details);
+  if (handParams.length > 0) {
+    paramSlidersEl.appendChild(
+      buildCollapsibleGroup("Hand Settings", handParams, state.handGroupOpen, (open) => {
+        state.handGroupOpen = open;
+      })
+    );
   }
 }
 
