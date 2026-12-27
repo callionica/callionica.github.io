@@ -448,11 +448,15 @@ export class HumanoidBuilder {
 
     const hipRx = S * 0.107 * hipWidth * (1.06 - masc * 0.10) * (0.92 + bulk * 0.12);
     const hipRz = S * 0.075 * (0.92 + bulk * 0.14);
-    const waistRx = hipRx * (0.76 + masc * 0.13) * (0.90 + bulk * 0.14);
-    const waistRz = hipRz * (0.82 + masc * 0.10) * (0.90 + bulk * 0.14);
     const chestRx = S * 0.119 * shoulderWidth * (0.90 + masc * 0.18) * (0.88 + bulk * 0.18);
     const chestRz = S * 0.083 * (0.90 + bulk * 0.18);
+    const shoulderTaperFactor = 0.82 + Math.min(1.6, shoulderWidth) * 0.18;
+    const waistRx = hipRx * (0.76 + masc * 0.13) * (0.90 + bulk * 0.14) * shoulderTaperFactor;
+    const waistRz = hipRz * (0.82 + masc * 0.10) * (0.90 + bulk * 0.14) * (0.90 + Math.min(1.6, shoulderWidth) * 0.10);
+    const diaphragmRx = THREE.MathUtils.lerp(waistRx, chestRx * 0.84, 0.56);
+    const diaphragmRz = THREE.MathUtils.lerp(waistRz, chestRz * 0.92, 0.56);
     const neckR = chestRx * (neckWidthRatio ?? 0.28);
+
 
     const neckBaseZ = -chestRz * 0.08;
     const neckTopZ = neckBaseZ + neckH * 0.22;
@@ -557,11 +561,11 @@ export class HumanoidBuilder {
       },
       {
         y: yPelvisTop + abdomenH * 0.85,
-        rx: waistRx * 1.10,
-        rz: waistRz * 1.05,
-        frontBulge: waistRz * (0.10 + muscularity * 0.06),
-        grooveFront: waistRz * (0.06 + muscularity * 0.06),
-        grooveBack: waistRz * (0.11 + muscularity * 0.05),
+        rx: diaphragmRx,
+        rz: diaphragmRz,
+        frontBulge: diaphragmRz * (0.08 + muscularity * 0.06),
+        grooveFront: diaphragmRz * (0.06 + muscularity * 0.06),
+        grooveBack: diaphragmRz * (0.11 + muscularity * 0.05),
         weights: [[1, 0.45], [2, 0.55]]
       },
       {

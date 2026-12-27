@@ -143,9 +143,9 @@ export const BUILTIN_POSES = {
     LeftForearm: [-8, 0, 0],
     RightUpperArm: [0, 0, -8],
     RightForearm: [-8, 0, 0],
-    LeftThigh: [0, 0, -2],
+    LeftThigh: [0, 0, 2],
     LeftCalf: [0, 0, 0],
-    RightThigh: [0, 0, 2],
+    RightThigh: [0, 0, -2],
     RightCalf: [0, 0, 0]
   },
   "Sitting": {
@@ -158,9 +158,9 @@ export const BUILTIN_POSES = {
     LeftForearm: [-55, 0, 0],
     RightUpperArm: [-25, 0, -12],
     RightForearm: [-55, 0, 0],
-    LeftThigh: [-88, 0, -4],
+    LeftThigh: [-88, 0, 4],
     LeftCalf: [88, 0, 0],
-    RightThigh: [-88, 0, 4],
+    RightThigh: [-88, 0, -4],
     RightCalf: [88, 0, 0]
   },
   "Da Vinci Pose": {
@@ -173,9 +173,9 @@ export const BUILTIN_POSES = {
     LeftForearm: [0, 0, 0],
     RightUpperArm: [0, 0, -90],
     RightForearm: [0, 0, 0],
-    LeftThigh: [0, 0, -22],
+    LeftThigh: [0, 0, 24],
     LeftCalf: [0, 0, 0],
-    RightThigh: [0, 0, 22],
+    RightThigh: [0, 0, -24],
     RightCalf: [0, 0, 0]
   },
   "Bomb": {
@@ -188,9 +188,9 @@ export const BUILTIN_POSES = {
     LeftForearm: [-95, 0, 0],
     RightUpperArm: [-65, -18, -12],
     RightForearm: [-95, 0, 0],
-    LeftThigh: [-138, 0, -6],
+    LeftThigh: [-138, 0, 6],
     LeftCalf: [142, 0, 0],
-    RightThigh: [-138, 0, 6],
+    RightThigh: [-138, 0, -6],
     RightCalf: [142, 0, 0]
   },
   "Karate": {
@@ -203,9 +203,9 @@ export const BUILTIN_POSES = {
     LeftForearm: [-95, 0, 0],
     RightUpperArm: [15, 0, -25],
     RightForearm: [-105, 0, 0],
-    LeftThigh: [-35, 0, -14],
+    LeftThigh: [-35, 0, 14],
     LeftCalf: [35, 0, 0],
-    RightThigh: [28, 0, 14],
+    RightThigh: [28, 0, -14],
     RightCalf: [12, 0, 0]
   },
   "Defensive": {
@@ -218,9 +218,9 @@ export const BUILTIN_POSES = {
     LeftForearm: [-125, 0, 0],
     RightUpperArm: [-70, -25, -14],
     RightForearm: [-130, 0, 0],
-    LeftThigh: [-24, 0, -10],
+    LeftThigh: [-24, 0, 10],
     LeftCalf: [32, 0, 0],
-    RightThigh: [18, 0, 12],
+    RightThigh: [18, 0, -12],
     RightCalf: [28, 0, 0]
   }
 };
