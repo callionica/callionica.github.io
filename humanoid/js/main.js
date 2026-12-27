@@ -34,6 +34,23 @@ const pipeline = new RendererPipeline(viewport);
 const builder = new HumanoidBuilder(pipeline);
 const lighting = new LightingEngine(pipeline.scene);
 
+// --- Collapsible Panel (collapsed by default on thin screens) ---
+const uiPanel = document.getElementById("ui-panel");
+const panelToggleBtn = document.getElementById("panel-toggle-btn");
+
+function setPanelCollapsed(collapsed) {
+  uiPanel.classList.toggle("collapsed", collapsed);
+  panelToggleBtn.setAttribute("aria-expanded", String(!collapsed));
+  panelToggleBtn.innerHTML = collapsed ? "&#9656;" : "&#9662;";
+  panelToggleBtn.title = collapsed ? "Expand Panel" : "Collapse Panel";
+}
+
+panelToggleBtn.addEventListener("click", () => {
+  setPanelCollapsed(!uiPanel.classList.contains("collapsed"));
+});
+
+setPanelCollapsed(window.innerWidth <= 768);
+
 // --- Render Mode Switcher ---
 const renderModeSelect = document.getElementById("render-mode-select");
 renderModeSelect.addEventListener("change", () => {

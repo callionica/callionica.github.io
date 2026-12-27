@@ -20,10 +20,13 @@
   <aside id="ui-panel">
     <header class="panel-header">
       <h1>Humanoid</h1>
-      <select id="render-mode-select" aria-label="Render Mode" style="width: auto; padding: 4px 8px; font-size: 11px;">
-        <option value="cartoon-outline">Cartoon Outline</option>
-        <option value="realistic-pbr">Realistic PBR</option>
-      </select>
+      <div class="header-actions">
+        <select id="render-mode-select" aria-label="Render Mode">
+          <option value="cartoon-outline">Cartoon Outline</option>
+          <option value="realistic-pbr">Realistic PBR</option>
+        </select>
+        <button id="panel-toggle-btn" type="button" aria-expanded="true" aria-label="Toggle Control Panel" title="Collapse Panel">&#9662;</button>
+      </div>
     </header>
 
     <nav class="tabs">

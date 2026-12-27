@@ -24,6 +24,7 @@ body {
   right: 12px;
   bottom: 12px;
   width: 340px;
+  max-width: calc(100vw - 24px);
   background: rgba(24, 27, 34, 0.92);
   backdrop-filter: blur(10px);
   border: 1px solid #2e3440;
@@ -32,20 +33,54 @@ body {
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  z-index: 10;
+}
+
+#ui-panel.collapsed {
+  bottom: auto;
+}
+
+#ui-panel.collapsed .tabs,
+#ui-panel.collapsed .tab-content {
+  display: none !important;
 }
 
 .panel-header {
-  padding: 14px 16px;
+  padding: 10px 12px;
   border-bottom: 1px solid #2e3440;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
+}
+
+#ui-panel.collapsed .panel-header {
+  border-bottom: none;
 }
 
 .panel-header h1 {
   font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.4px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#render-mode-select {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+#panel-toggle-btn {
+  padding: 4px 9px;
+  font-size: 13px;
+  line-height: 1;
+  min-width: 28px;
 }
 
 .badge {
@@ -72,6 +107,7 @@ body {
   font-weight: 600;
   cursor: pointer;
   border-bottom: 2px solid transparent;
+  border-radius: 0;
 }
 
 .tab-btn.active {
@@ -213,4 +249,15 @@ button.primary:hover {
   font-weight: 700;
   color: #a3be8c;
   margin-bottom: 6px;
+}
+
+@media (max-width: 768px) {
+  #ui-panel {
+    width: calc(100vw - 24px);
+    max-height: 75vh;
+  }
+
+  #ui-panel.collapsed {
+    width: auto;
+  }
 }
