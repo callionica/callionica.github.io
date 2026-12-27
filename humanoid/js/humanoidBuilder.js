@@ -945,7 +945,7 @@ export class HumanoidBuilder {
     });
 
     const headGeo =
-      headMethod === "dikko-loops"
+      headMethod === "dikko"
         ? createDikkoLoopHeadGeometry({
             yHeadBase, headH, headRx, headRz,
             craniumCenterZ, chinTipZ, submentalCenterZ, submentalHalfZ,
