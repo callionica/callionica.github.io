@@ -215,25 +215,21 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
       let ly = 0;
       let lz = sinT * r.rz;
 
-      // Sculpted lateral glenoid socket on upper chest wall so deltoid cap seats flush
       if (glenoidIndent !== 0) {
         const latSeat = Math.pow(Math.abs(cosT), 2.8) * Math.exp(-(sinT * sinT) / 0.36);
         lx -= Math.sign(cosT) * latSeat * glenoidIndent;
       }
 
-      // Soft lateral acetabular/hip seat on lower pelvis
       if (hipIndent !== 0) {
         const hipSeat = Math.pow(Math.abs(cosT), 2.2) * Math.exp(-(sinT * sinT) / 0.55);
         lx -= Math.sign(cosT) * hipSeat * hipIndent;
       }
 
-      // Medial & lateral malleolus ankle bone prominences
       if (malleolusBulge !== 0) {
         const sideKnob = Math.pow(Math.abs(cosT), 2.6) * Math.exp(-(sinT * sinT) / 0.35);
         lx += Math.sign(cosT) * sideKnob * malleolusBulge;
       }
 
-      // Shield-shaped patella (kneecap) prominence on anterior knee
       if (sinT > 0.35 && patellaBulge !== 0) {
         const capMask = Math.exp(-(cosT * cosT) / 0.16) * Math.pow(sinT, 2.0);
         lz += capMask * patellaBulge;
@@ -245,7 +241,6 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
         lz -= Math.pow(-sinT, 1.55) * backBulge;
       }
 
-      // Broad lateral pectoral / teres sweep bridging chest into anterior & posterior deltoid
       if (pecSpread !== 0) {
         const pecLobe = Math.sin(Math.min(1, Math.abs(cosT) * 1.15) * Math.PI);
         if (sinT > 0.1) {
@@ -276,7 +271,6 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
         lz += latMask * Math.pow(sinT, 1.6) * clavicleRidge;
       }
 
-      // Paired posterior-lateral trapezius yoke rising smoothly on both sides of the spine
       if (trapBulge !== 0) {
         const pairWave = Math.sin(Math.min(1, Math.abs(cosT) * 1.12) * Math.PI);
         const postBias = sinT < 0 ? 1.35 : 0.40;
@@ -476,10 +470,24 @@ export class HumanoidBuilder {
     const waistRz = hipRz * (0.82 + masc * 0.10) * (0.90 + bulk * 0.14) * (0.90 + Math.min(1.6, shoulderWidth) * 0.10);
     const diaphragmRx = THREE.MathUtils.lerp(waistRx, chestRx * 0.84, 0.56);
     const diaphragmRz = THREE.MathUtils.lerp(waistRz, chestRz * 0.92, 0.56);
-    const neckR = chestRx * (neckWidthRatio ?? 0.28);
 
-    const neckBaseZ = -chestRz * 0.08;
-    const neckTopZ = neckBaseZ + neckH * 0.22;
+    // Constrain lateral neck radius (neckRx) and sagittal depth (neckRz) to stay strictly inside upper chest envelope
+    const rawNeckR = chestRx * (neckWidthRatio ?? 0.28);
+    const maxNeckRx = chestRx * 0.54;
+    const maxNeckRz = chestRz * 0.68;
+    const neckRx = Math.min(rawNeckR, maxNeckRx);
+    const neckRz = Math.min(rawNeckR * 0.94, maxNeckRz);
+
+    // Clamp forward cervical lean so the front and back of the neck never protrude past the chest wall
+    const neckBaseZ = -chestRz * 0.10;
+    const rawNeckTopZ = neckBaseZ + neckH * 0.20;
+    const frontChestLimitZ = chestRz * 0.86;
+    const backChestLimitZ = -chestRz * 0.90;
+    const neckTopZ = THREE.MathUtils.clamp(
+      rawNeckTopZ,
+      backChestLimitZ + neckRz * 1.05,
+      frontChestLimitZ - neckRz * 1.05
+    );
 
     const hipsBone = new THREE.Bone();
     hipsBone.name = "Hips";
@@ -617,14 +625,14 @@ export class HumanoidBuilder {
         glenoidIndent: chestRx * 0.09,
         weights: [[2, 1.0]]
       },
-      // Acromion & Clavicle Shelf (broadened laterally so trapezius yoke sweeps cleanly into the deltoid cap!)
+      // Acromion & Clavicle Shelf
       {
         y: yClavicle,
-        rx: Math.max(neckR * 1.55, chestRx * (0.78 + trapMuscleScale * 0.08)),
-        rz: chestRz * (0.78 + trapMuscleScale * 0.06),
+        rx: Math.max(neckRx * 1.35, chestRx * (0.78 + trapMuscleScale * 0.08)),
+        rz: chestRz * (0.80 + trapMuscleScale * 0.05),
         offsetZ: neckBaseZ * 0.65,
         frontBulge: chestRz * 0.06,
-        backBulge: chestRz * (0.12 + trapMuscleScale * 0.14),
+        backBulge: chestRz * (0.12 + trapMuscleScale * 0.12),
         pecSpread: pecLateralSweep * 0.45,
         grooveFront: chestRz * 0.15,
         grooveBack: chestRz * (0.10 + trapMuscleScale * 0.05),
@@ -633,41 +641,41 @@ export class HumanoidBuilder {
         glenoidIndent: chestRx * 0.05,
         weights: [[2, 0.86], [3, 0.14]]
       },
-      // Upper Trapezius Yoke Ramp (sweeps smoothly from acromion inward to cervical neck)
+      // Upper Trapezius Yoke Ramp (constrained strictly inside chestRz front/back envelope)
       {
         y: yClavicle + neckH * 0.28,
-        rx: THREE.MathUtils.lerp(neckR * (1.20 + trapMuscleScale * 0.36), chestRx * 0.52, Math.min(0.45, trapMuscleScale * 0.28)),
-        rz: neckR * (1.14 + trapMuscleScale * 0.24),
+        rx: Math.min(chestRx * 0.76, THREE.MathUtils.lerp(neckRx * (1.16 + trapMuscleScale * 0.28), chestRx * 0.52, Math.min(0.45, trapMuscleScale * 0.28))),
+        rz: Math.min(chestRz * 0.74, neckRz * (1.06 + trapMuscleScale * 0.14)),
         offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.28),
-        backBulge: neckR * trapMuscleScale * 0.26,
-        grooveFront: neckR * 0.08,
-        grooveBack: neckR * (0.10 + trapMuscleScale * 0.05),
+        backBulge: Math.min(chestRz * 0.14, neckRz * trapMuscleScale * 0.22),
+        grooveFront: neckRz * 0.08,
+        grooveBack: neckRz * (0.10 + trapMuscleScale * 0.05),
         trapBulge: trapHeight * 0.36,
         weights: [[2, 0.38], [3, 0.62]]
       },
-      // Mid-neck column (trapezius insertion blends cleanly into cervical spine)
+      // Mid-neck column
       {
         y: yClavicle + neckH * 0.60,
-        rx: neckR * (1.02 + trapMuscleScale * 0.12),
-        rz: neckR * (1.02 + trapMuscleScale * 0.10),
+        rx: Math.min(chestRx * 0.64, neckRx * (1.00 + trapMuscleScale * 0.10)),
+        rz: Math.min(chestRz * 0.70, neckRz * (1.00 + trapMuscleScale * 0.06)),
         offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.62),
-        grooveBack: neckR * 0.08,
+        grooveBack: neckRz * 0.08,
         weights: [[2, 0.08], [3, 0.88], [4, 0.04]]
       },
       // Upper neck at hyoid / under-chin level
       {
         y: yHeadBase,
-        rx: neckR * 0.96,
-        rz: neckR * 1.00,
+        rx: neckRx * 0.96,
+        rz: neckRz * 0.98,
         offsetZ: neckTopZ,
-        grooveBack: neckR * 0.06,
+        grooveBack: neckRz * 0.06,
         weights: [[3, 0.72], [4, 0.28]]
       },
       // Neck column terminates inside posterior cranium base
       {
         y: ySkullEntry,
-        rx: Math.min(neckR * 0.92, headRx * 0.68),
-        rz: Math.min(neckR * 0.96, headRz * 0.62),
+        rx: Math.min(neckRx * 0.92, headRx * 0.68),
+        rz: Math.min(neckRz * 0.96, headRz * 0.62),
         offsetZ: neckTopZ - headRz * 0.06,
         weights: [[3, 0.25], [4, 0.75]]
       }
@@ -698,10 +706,10 @@ export class HumanoidBuilder {
     const socketDepth = headRz * 0.075;
 
     const craniumCenterZ = neckTopZ + headRz * 0.12;
-    const chinTipZ = neckTopZ + neckR + headRz * 0.42;
+    const chinTipZ = neckTopZ + neckRz + headRz * 0.42;
 
-    const submentalCenterZ = (neckTopZ - neckR * 0.85 + chinTipZ) * 0.5;
-    const submentalHalfZ = (chinTipZ - (neckTopZ - neckR * 0.85)) * 0.5;
+    const submentalCenterZ = (neckTopZ - neckRz * 0.85 + chinTipZ) * 0.5;
+    const submentalHalfZ = (chinTipZ - (neckTopZ - neckRz * 0.85)) * 0.5;
 
     const headKeyRings = [
       {
@@ -929,7 +937,6 @@ export class HumanoidBuilder {
       const wristRx = S * 0.0155 * (0.88 + muscularity * 0.12);
       const wristRz = S * 0.0215 * (0.88 + muscularity * 0.12);
 
-      // Glenoid pivot seated cleanly inside the sculpted lateral chest socket
       const glenoidX = sign * (chestRx * 0.78 + deltR * 0.16);
       const glenoidY = chestH * 0.73;
       const glenoidZ = neckBaseZ * 0.55;
@@ -952,7 +959,6 @@ export class HumanoidBuilder {
       const palmRx = wristRx * (0.78 + palmWidthScale * 0.22);
       const palmRz = wristRz * 1.66 * palmWidthScale;
 
-      // Vertical-aligned arm loft starting with a rounded 3-headed deltoid dome seated inside the acromion
       const armKeyRings = [
         // Distal MCP knuckle ridge
         { y: -upperLen - foreLen - palmLen,        rx: palmRx * 0.46, rz: palmRz * 0.74, offsetZ: wristRz * 0.05, weights: [[2, 1.0]] },
@@ -1080,29 +1086,17 @@ export class HumanoidBuilder {
       const pelvisAnchorY = pelvisH * 0.28 - hipY;
 
       const legKeyRings = [
-        // Ankle mortise insertion inside talus
         { x: 0, y: -thighLen - calfLen - footH * 0.34, z: 0, rx: ankleR * 0.90, rz: ankleR * 1.05, weights: [[2, 1.0]] },
-        // Medial & Lateral Malleoli (ankle bones)
         { x: 0, y: -thighLen - calfLen - footH * 0.06, z: 0, rx: ankleR * 1.06, rz: ankleR * 1.14, malleolusBulge: ankleR * 0.24, weights: [[2, 1.0]] },
-        // Supramalleolar ankle waist & Achilles tendon
         { x: 0, y: -thighLen - calfLen * 0.88,        z: -ankleR * 0.05, rx: ankleR * 0.82, rz: ankleR * 0.94, backBulge: ankleR * 0.16, weights: [[2, 1.0]] },
-        // Lower soleus taper
         { x: 0, y: -thighLen - calfLen * 0.60,        z: -ankleR * 0.03, rx: calfMaxR * 0.80, rz: calfMaxR * 0.86, backBulge: calfMaxR * 0.22, weights: [[2, 1.0]] },
-        // Gastrocnemius calf belly
         { x: 0, y: -thighLen - calfLen * 0.28,        z: 0, rx: calfMaxR * 0.96, rz: calfMaxR * 1.05, backBulge: calfMaxR * 0.32, weights: [[2, 0.94], [1, 0.06]] },
-        // Inferior knee / tibial tuberosity
         { x: 0, y: -thighLen - calfLen * 0.11,        z: kneeR * 0.04, rx: kneeR * 0.94, rz: kneeR * 0.96, frontBulge: kneeR * 0.08, patellaBulge: kneeR * 0.06, grooveBack: kneeR * 0.08, weights: [[1, 0.24], [2, 0.76]] },
-        // Patella (kneecap) apex & popliteal crease
         { x: 0, y: -thighLen,                         z: kneeR * 0.08, rx: kneeR * 0.98, rz: kneeR * 1.00, frontBulge: kneeR * 0.10, patellaBulge: kneeR * 0.18, grooveBack: kneeR * 0.12, weights: [[1, 0.50], [2, 0.50]] },
-        // Superior knee / suprapatellar & femoral condyles
         { x: 0, y: -thighLen + thighLen * 0.11,       z: kneeR * 0.04, rx: kneeR * 1.00, rz: kneeR * 1.02, frontBulge: kneeR * 0.10, patellaBulge: kneeR * 0.07, grooveBack: kneeR * 0.08, weights: [[1, 0.76], [2, 0.24]] },
-        // Mid-thigh
         { x: 0, y: -thighLen * 0.54,                  z: 0, rx: thighTopR * 0.88, rz: thighTopR * 0.96, frontBulge: thighTopR * (0.14 + muscularity * 0.12), backBulge: thighTopR * 0.08, weights: [[1, 0.96], [2, 0.04]] },
-        // Sub-gluteal fold
         { x: sign * thighTopR * 0.04, y: -thighLen * 0.18, z: 0, rx: thighTopR * 1.02, rz: thighTopR * 1.08, backBulge: thighTopR * (0.16 + fem * 0.08), weights: [[0, 0.18], [1, 0.82]] },
-        // Greater trochanter / hip joint
         { x: -sign * thighTopR * 0.04, y: 0.0,        z: 0, rx: thighTopR * 0.98, rz: thighTopR * 1.06, backBulge: thighTopR * (0.18 + fem * 0.10), weights: [[0, 0.48], [1, 0.52]] },
-        // Iliac / pelvic transition
         { x: pelvisAnchorX, y: pelvisAnchorY,         z: 0, rx: thighTopR * 0.72, rz: hipRz * 0.84, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
@@ -1111,7 +1105,6 @@ export class HumanoidBuilder {
         this._makeOutlinedSkinnedMesh(legGeo, skinMat, legBones, `${side}LegSkinnedMesh`)
       );
 
-      // Sculpted High-Instep Foot with Calcaneus Heel, Plantar Arch Lift, Dorsal Convexity & 5 Toes
       const footGroup = new THREE.Group();
       footGroup.name = `${side}FootGroup`;
       footGroup.position.set(0, -calfLen, 0);
