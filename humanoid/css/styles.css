@@ -180,6 +180,52 @@ fieldset:disabled {
   gap: 8px;
 }
 
+.param-group-details {
+  background: #14171d;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  margin-top: 10px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.param-group-summary {
+  list-style: none;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: #8ab4f8;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  user-select: none;
+}
+
+.param-group-summary::-webkit-details-marker {
+  display: none;
+}
+
+.param-group-summary::after {
+  content: "▸";
+  font-size: 12px;
+  color: #9aa0a6;
+}
+
+.param-group-details[open] .param-group-summary::after {
+  content: "▾";
+}
+
+.param-group-details[open] .param-group-summary {
+  border-bottom: 1px solid #262b36;
+}
+
+.param-group-body {
+  padding: 12px 12px 2px;
+}
+
 select, input[type="text"], input[type="date"], input[type="number"] {
   width: 100%;
   background: #121418;

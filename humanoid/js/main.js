@@ -26,7 +26,8 @@ const state = {
   poseName: "Standing",
   pose: structuredClone(BUILTIN_POSES["Standing"]),
   customPoses: loadCustomPoses(),
-  proxyMode: "humanoid"
+  proxyMode: "humanoid",
+  headGroupOpen: false
 };
 
 const viewport = document.getElementById("viewport");
@@ -82,49 +83,73 @@ Object.keys(MODEL_PRESETS).forEach((name) => {
   presetSelect.appendChild(opt);
 });
 
+function createParamControl(def) {
+  const val = state.params[def.key] ?? def.default;
+  state.params[def.key] = val;
+
+  const wrap = document.createElement("div");
+  wrap.className = "control-group";
+
+  if (def.type === "color") {
+    wrap.innerHTML = `
+      <label>
+        <span>${def.label}</span>
+        <span id="val-${def.key}">${val}</span>
+      </label>
+      <input type="color" id="param-${def.key}" value="${val}" style="width:100%; height:30px; border:1px solid #323846; border-radius:6px; background:#121418; cursor:pointer;" />
+    `;
+    const input = wrap.querySelector("input");
+    input.addEventListener("input", () => {
+      state.params[def.key] = input.value;
+      document.getElementById(`val-${def.key}`).textContent = input.value;
+      builder.build(state.params, state.pose);
+    });
+  } else {
+    const decimals = def.step < 0.01 ? 3 : 2;
+    wrap.innerHTML = `
+      <label>
+        <span>${def.label}</span>
+        <span id="val-${def.key}">${Number(val).toFixed(decimals)}</span>
+      </label>
+      <input type="range" id="param-${def.key}" min="${def.min}" max="${def.max}" step="${def.step}" value="${val}" />
+    `;
+    const input = wrap.querySelector("input");
+    input.addEventListener("input", () => {
+      state.params[def.key] = parseFloat(input.value);
+      document.getElementById(`val-${def.key}`).textContent = state.params[def.key].toFixed(decimals);
+      builder.build(state.params, state.pose);
+    });
+  }
+
+  return wrap;
+}
+
 function renderParamSliders() {
   paramSlidersEl.innerHTML = "";
+
+  const headDetails = document.createElement("details");
+  headDetails.className = "param-group-details";
+  if (state.headGroupOpen) headDetails.open = true;
+  headDetails.innerHTML = `
+    <summary class="param-group-summary">Head &amp; Face</summary>
+    <div class="param-group-body"></div>
+  `;
+  headDetails.addEventListener("toggle", () => {
+    state.headGroupOpen = headDetails.open;
+  });
+  const headBody = headDetails.querySelector(".param-group-body");
+
   for (const def of PARAM_SCHEMA) {
-    const val = state.params[def.key] ?? def.default;
-    state.params[def.key] = val;
-
-    const wrap = document.createElement("div");
-    wrap.className = "control-group";
-
-    if (def.type === "color") {
-      wrap.innerHTML = `
-        <label>
-          <span>${def.label}</span>
-          <span id="val-${def.key}">${val}</span>
-        </label>
-        <input type="color" id="param-${def.key}" value="${val}" style="width:100%; height:30px; border:1px solid #323846; border-radius:6px; background:#121418; cursor:pointer;" />
-      `;
-      paramSlidersEl.appendChild(wrap);
-
-      const input = wrap.querySelector("input");
-      input.addEventListener("input", () => {
-        state.params[def.key] = input.value;
-        document.getElementById(`val-${def.key}`).textContent = input.value;
-        builder.build(state.params, state.pose);
-      });
+    const controlEl = createParamControl(def);
+    if (def.group === "head") {
+      headBody.appendChild(controlEl);
     } else {
-      const decimals = def.step < 0.01 ? 3 : 2;
-      wrap.innerHTML = `
-        <label>
-          <span>${def.label}</span>
-          <span id="val-${def.key}">${Number(val).toFixed(decimals)}</span>
-        </label>
-        <input type="range" id="param-${def.key}" min="${def.min}" max="${def.max}" step="${def.step}" value="${val}" />
-      `;
-      paramSlidersEl.appendChild(wrap);
-
-      const input = wrap.querySelector("input");
-      input.addEventListener("input", () => {
-        state.params[def.key] = parseFloat(input.value);
-        document.getElementById(`val-${def.key}`).textContent = state.params[def.key].toFixed(decimals);
-        builder.build(state.params, state.pose);
-      });
+      paramSlidersEl.appendChild(controlEl);
     }
+  }
+
+  if (headBody.children.length > 0) {
+    paramSlidersEl.appendChild(headDetails);
   }
 }
 
