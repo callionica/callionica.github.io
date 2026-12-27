@@ -365,11 +365,9 @@ function createDikkoLoopHeadGeometry({
     const sinPhi = Math.sin(phi);
     const cosPhi = Math.cos(phi);
 
-    // Normalized height from chin (0) to crown (1)
     const hNorm = (cosPhi + 1) * 0.5;
     const py = yCenter + cosPhi * ry;
 
-    // Jaw, cheek, and cranium width profile shaped by Dikko's jawline & zygomatic loops
     let widthScale = 1.0;
     if (hNorm < 0.22) {
       const t = hNorm / 0.22;
@@ -384,42 +382,53 @@ function createDikkoLoopHeadGeometry({
       widthScale = THREE.MathUtils.lerp(0.96, 0.20, t * t);
     }
 
-    // Sagittal center & depth transitions smoothly from submental jaw wedge to cranium dome
     const jawBlend = THREE.MathUtils.smoothstep(hNorm, 0.04, 0.44);
     const centerZ = THREE.MathUtils.lerp(submentalCenterZ + submentalHalfZ * 0.08, craniumCenterZ, jawBlend);
     const depthZ = THREE.MathUtils.lerp(submentalHalfZ * 0.90, headRz, jawBlend);
 
-    // Skin weights: upper neck influence at submental base, 100% Head bone above jaw
     const neckW = hNorm < 0.18 ? (1 - hNorm / 0.18) * 0.22 : 0.0;
     const headWgt = 1.0 - neckW;
 
+    const rowStartIdx = positions.length / 3;
+
     for (let iu = 0; iu <= segU; iu++) {
+      // Weld final seam column directly to first column so there is zero gap
+      if (iu === segU) {
+        positions.push(
+          positions[rowStartIdx * 3],
+          positions[rowStartIdx * 3 + 1],
+          positions[rowStartIdx * 3 + 2]
+        );
+        uvs.push(1, 1 - v);
+        skinIndices.push(3, 4, 0, 0);
+        skinWeights.push(neckW, headWgt, 0, 0);
+        continue;
+      }
+
       const u = iu / segU;
-      const theta = u * Math.PI * 2; // theta = PI/2 is +Z (face front), -PI/2 is -Z (occiput)
+      const theta = u * Math.PI * 2;
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
       let px = cosT * sinPhi * headRx * widthScale;
       let pz = centerZ + sinT * sinPhi * depthZ;
 
-      // Facial mask edge-loop sculpting on anterior hemisphere (sinT > 0)
-      if (sinT > 0.05) {
-        const frontMask = Math.pow(sinT, 1.35);
-
+      const frontMask = Math.pow(Math.max(0, sinT), 1.35);
+      if (frontMask > 0) {
         // 1. Chin & mandibular border prominence
         const chinDistY = (py - (yHeadBase + headH * 0.07)) / (headH * 0.09);
         const chinDistX = px / Math.max(1e-4, headRx * 0.34 * chinScale);
         const chinField = Math.exp(-(chinDistX * chinDistX + chinDistY * chinDistY) * 1.4);
         pz += chinField * headRz * 0.14 * frontMask;
 
-        // 2. Concentric Oral / Muzzle Loop (upper & lower orbicularis oris cylinder)
+        // 2. Concentric Oral / Muzzle Loop
         const mouthDy = (py - mouthYPos) / Math.max(1e-4, headH * 0.075);
         const mouthDx = px / Math.max(1e-4, mouthW * 0.72);
         const muzzleR2 = mouthDx * mouthDx + mouthDy * mouthDy;
         const muzzleLoop = Math.exp(-muzzleR2 * 1.35);
         pz += muzzleLoop * headRz * 0.12 * frontMask;
 
-        // 3. Concentric Orbital Loops (left & right raccoon-mask eye socket recesses + brow ridge)
+        // 3. Concentric Orbital Loops (eye socket recesses + brow ridge)
         const dyEye = (py - eyeYPos) / Math.max(1e-4, eyeHeight * 1.05);
         const dxEyeL = (px - eyeHalfSep) / Math.max(1e-4, eyeWidth * 0.68);
         const dxEyeR = (px + eyeHalfSep) / Math.max(1e-4, eyeWidth * 0.68);
@@ -429,28 +438,28 @@ function createDikkoLoopHeadGeometry({
         const socketRecess = Math.exp(-d2L * 2.1) + Math.exp(-d2R * 2.1);
         pz -= socketRecess * socketDepth * 1.15 * frontMask;
 
-        // Supraorbital brow ridge & orbital rim ring surrounding the eye sockets
         const rimRingL = Math.exp(-Math.pow(Math.sqrt(d2L) - 1.15, 2) * 3.2);
         const rimRingR = Math.exp(-Math.pow(Math.sqrt(d2R) - 1.15, 2) * 3.2);
         const browBoost = dyEye > 0 ? 1.35 : 0.65;
         pz += (rimRingL + rimRingR) * headRz * 0.042 * browBoost * frontMask;
 
-        // 4. Zygomatic Cheekbone Loop (wraps from outer orbital rim down to jaw corner)
+        // 4. Zygomatic Cheekbone Loop
         const cheekDy = (py - (eyeYPos - headH * 0.10)) / (headH * 0.11);
         const cheekDx = (Math.abs(px) - eyeHalfSep * 1.32) / Math.max(1e-4, headRx * 0.28);
         const cheekField = Math.exp(-(cheekDx * cheekDx + cheekDy * cheekDy) * 1.6);
         px += Math.sign(px) * cheekField * headRx * 0.055 * frontMask;
         pz += cheekField * headRz * 0.048 * frontMask;
 
-        // 5. Glabella & Nasal Bridge Root transition between the orbital loops
+        // 5. Glabella & Nasal Bridge Root
         const noseRootDy = (py - (eyeYPos - headH * 0.03)) / (headH * 0.08);
         const noseRootDx = px / Math.max(1e-4, eyeHalfSep * 0.42);
         const noseRootField = Math.exp(-(noseRootDx * noseRootDx + noseRootDy * noseRootDy) * 1.8);
         pz += noseRootField * headRz * 0.055 * frontMask;
-      } else {
-        // Occipital skull fullness on posterior hemisphere
-        const occiputMask = Math.pow(-sinT, 1.4) * Math.sin(phi);
-        pz -= occiputMask * headRz * 0.06;
+      }
+
+      const backMask = Math.pow(Math.max(0, -sinT), 1.4);
+      if (backMask > 0) {
+        pz -= backMask * Math.sin(phi) * headRz * 0.06;
       }
 
       positions.push(px, py, pz);
@@ -460,6 +469,7 @@ function createDikkoLoopHeadGeometry({
     }
   }
 
+  // Outward-facing counter-clockwise triangle winding
   const cols = segU + 1;
   for (let iv = 0; iv < segV; iv++) {
     for (let iu = 0; iu < segU; iu++) {
@@ -468,8 +478,8 @@ function createDikkoLoopHeadGeometry({
       const c = (iv + 1) * cols + (iu + 1);
       const d = iv * cols + (iu + 1);
 
-      indices.push(a, b, d);
-      indices.push(b, c, d);
+      indices.push(a, d, b);
+      indices.push(b, d, c);
     }
   }
 
@@ -482,6 +492,7 @@ function createDikkoLoopHeadGeometry({
   geo.computeVertexNormals();
   return geo;
 }
+
 
 export class HumanoidBuilder {
   constructor(pipeline) {
