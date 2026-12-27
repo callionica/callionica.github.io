@@ -19,7 +19,7 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
   const keys = [
     "x", "y", "z", "rx", "rz", "offsetX", "offsetZ",
     "frontBulge", "backBulge", "jawSquare", "grooveFront", "grooveBack",
-    "clavicleRidge", "trapBulge", "glenoidIndent", "hipIndent", "malleolusBulge",
+    "clavicleRidge", "trapBulge", "glenoidIndent", "hipIndent", "malleolusBulge", "patellaBulge",
     "socketDepth", "socketX", "socketRx", "socketRy",
     "weights"
   ];
@@ -201,6 +201,7 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
     const glenoidIndent = r.glenoidIndent || 0;
     const hipIndent = r.hipIndent || 0;
     const malleolusBulge = r.malleolusBulge || 0;
+    const patellaBulge = r.patellaBulge || 0;
     const socketDepth = r.socketDepth || 0;
 
     for (let j = 0; j <= radialSegments; j++) {
@@ -227,6 +228,12 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
       if (malleolusBulge !== 0) {
         const sideKnob = Math.pow(Math.abs(cosT), 2.6) * Math.exp(-(sinT * sinT) / 0.35);
         lx += Math.sign(cosT) * sideKnob * malleolusBulge;
+      }
+
+      // Shield-shaped patella (kneecap) prominence on anterior knee
+      if (sinT > 0.35 && patellaBulge !== 0) {
+        const capMask = Math.exp(-(cosT * cosT) / 0.16) * Math.pow(sinT, 2.0);
+        lz += capMask * patellaBulge;
       }
 
       if (sinT > 0 && frontBulge !== 0) {
@@ -412,7 +419,7 @@ export class HumanoidBuilder {
     this.pendingBinds = [];
 
     const {
-      shoulderHeight, scale, headRatio, neckRatio, neckWidthRatio, legRatio, armRatio,
+      shoulderHeight, scale, headRatio, neckRatio, neckWidthRatio, legRatio, kneeRatio, armRatio,
       sex, muscularity, shoulderWidth, hipWidth,
       jawWidth, chinWidth,
       palmWidth, palmHeight, fingerLength,
@@ -456,7 +463,6 @@ export class HumanoidBuilder {
     const diaphragmRx = THREE.MathUtils.lerp(waistRx, chestRx * 0.84, 0.56);
     const diaphragmRz = THREE.MathUtils.lerp(waistRz, chestRz * 0.92, 0.56);
     const neckR = chestRx * (neckWidthRatio ?? 0.28);
-
 
     const neckBaseZ = -chestRz * 0.08;
     const neckTopZ = neckBaseZ + neckH * 0.22;
@@ -924,21 +930,20 @@ export class HumanoidBuilder {
       const midTrapX = THREE.MathUtils.lerp(acromionX, neckAnchorX, 0.50);
       const midTrapY = THREE.MathUtils.lerp(acromionY, neckAnchorY, 0.48) + trapPeakRise * 0.42;
 
-      // Metacarpal palm dimensions scaled directly by palmHeight & palmWidth sliders
       const palmLen = baseHandLen * 0.52 * palmHeightScale;
       const palmRx = wristRx * (0.78 + palmWidthScale * 0.22);
       const palmRz = wristRz * 1.66 * palmWidthScale;
 
       const armKeyRings = [
-        // Distal MCP knuckle ridge (rounded taper into finger webs)
+        // Distal MCP knuckle ridge
         { x: 0, y: -upperLen - foreLen - palmLen,        z: wristRz * 0.05, rx: palmRx * 0.46, rz: palmRz * 0.74, weights: [[2, 1.0]] },
         // Broad metacarpal palm & thenar/hypothenar pads
         { x: 0, y: -upperLen - foreLen - palmLen * 0.58, z: wristRz * 0.05, rx: palmRx * 0.82, rz: palmRz * 1.02, frontBulge: palmRx * 0.22, weights: [[2, 1.0]] },
-        // Carpal heel of hand (flares noticeably wider than the wrist constriction)
+        // Carpal heel of hand
         { x: 0, y: -upperLen - foreLen - palmLen * 0.18, z: wristRz * 0.02, rx: palmRx * 0.94, rz: palmRz * 0.86, frontBulge: palmRx * 0.16, weights: [[2, 1.0]] },
-        // Distinct Styloid Wrist Notch (narrow waist between forearm and hand)
+        // Distinct Styloid Wrist Notch
         { x: 0, y: -upperLen - foreLen,                  z: 0, rx: wristRx * 0.88, rz: wristRz * 0.90, weights: [[2, 1.0]] },
-        // Distal forearm styloid flare just above the wrist notch
+        // Distal forearm styloid flare
         { x: 0, y: -upperLen - foreLen * 0.90,           z: 0, rx: wristRx * 1.04, rz: wristRz * 1.12, weights: [[2, 1.0]] },
         // Mid-distal forearm taper
         { x: 0, y: -upperLen - foreLen * 0.62,           z: 0, rx: forearmR * 0.78, rz: forearmR * 0.86, weights: [[2, 1.0]] },
@@ -966,7 +971,6 @@ export class HumanoidBuilder {
         this._makeOutlinedSkinnedMesh(armGeo, skinMat, armBones, `${side}ArmSkinnedMesh`)
       );
 
-      // Articulated 3-phalanx fingers & opposable thumb scaling 1:1 with fingerLength, palmWidth & palmHeight
       const handGroup = new THREE.Group();
       handGroup.name = `${side}HandGroup`;
       handGroup.position.set(0, -foreLen, 0);
@@ -1002,7 +1006,6 @@ export class HumanoidBuilder {
         fingerGroup.add(this._makeOutlinedMesh(fGeo, skinMat, `${side}${f.name}Mesh`));
       }
 
-      // Thumb scales directly with fingerLength, palmHeight, and palmWidth
       const thumbGroup = new THREE.Group();
       thumbGroup.name = `${side}Thumb`;
       thumbGroup.position.set(-sign * palmRx * 0.38, -palmLen * 0.44, palmRz * 0.84);
@@ -1025,12 +1028,14 @@ export class HumanoidBuilder {
     buildArm("Left");
     buildArm("Right");
 
-    // --- 6. SEAMLESS HIP-SWEPT LEGS, DEFINED MALLEOLI ANKLES & ARCHED HIGH-INSTEP FEET ---
+    // --- 6. SEAMLESS HIP-SWEPT LEGS, SCULPTED PATELLA KNEECAPS & ARCHED FEET ---
     const buildLeg = (side) => {
       const sign = side === "Left" ? 1 : -1;
-      const thighLen = legH * 0.51;
-      const calfLen = legH * 0.43;
       const footH = legH * 0.06;
+      const limbShaftLen = Math.max(legH * 0.25, legH - footH);
+      const kneeFromGround = THREE.MathUtils.clamp(kneeRatio ?? 0.51, 0.35, 0.70);
+      const calfLen = limbShaftLen * kneeFromGround;
+      const thighLen = limbShaftLen * (1.0 - kneeFromGround);
 
       const thighTopR = S * 0.068 * bulk * (1.03 - masc * 0.05);
       const kneeR = S * 0.041 * (0.88 + bulk * 0.20);
@@ -1060,19 +1065,22 @@ export class HumanoidBuilder {
       const legKeyRings = [
         // Ankle mortise insertion inside talus
         { x: 0, y: -thighLen - calfLen - footH * 0.34, z: 0, rx: ankleR * 0.90, rz: ankleR * 1.05, weights: [[2, 1.0]] },
-        // Medial & Lateral Malleoli (distinct ankle bone prominences!)
+        // Medial & Lateral Malleoli (ankle bones)
         { x: 0, y: -thighLen - calfLen - footH * 0.06, z: 0, rx: ankleR * 1.06, rz: ankleR * 1.14, malleolusBulge: ankleR * 0.24, weights: [[2, 1.0]] },
-        // Distinct narrow supramalleolar ankle waist & Achilles tendon
+        // Supramalleolar ankle waist & Achilles tendon
         { x: 0, y: -thighLen - calfLen * 0.88,        z: -ankleR * 0.05, rx: ankleR * 0.82, rz: ankleR * 0.94, backBulge: ankleR * 0.16, weights: [[2, 1.0]] },
         // Lower soleus taper
         { x: 0, y: -thighLen - calfLen * 0.60,        z: -ankleR * 0.03, rx: calfMaxR * 0.80, rz: calfMaxR * 0.86, backBulge: calfMaxR * 0.22, weights: [[2, 1.0]] },
         // Gastrocnemius calf belly
-        { x: 0, y: -thighLen - calfLen * 0.28,        z: 0, rx: calfMaxR * 0.96, rz: calfMaxR * 1.05, backBulge: calfMaxR * 0.32, weights: [[2, 0.96], [1, 0.04]] },
-        // Knee / patella & popliteal crease
-        { x: 0, y: -thighLen - calfLen * 0.08,        z: 0, rx: kneeR * 0.96, rz: kneeR * 1.00, frontBulge: kneeR * 0.11, weights: [[1, 0.35], [2, 0.65]] },
-        { x: 0, y: -thighLen + thighLen * 0.08,       z: 0, rx: kneeR * 0.98, rz: kneeR * 1.02, frontBulge: kneeR * 0.13, weights: [[1, 0.68], [2, 0.32]] },
-        // Mid-thigh
-        { x: 0, y: -thighLen * 0.54,                  z: 0, rx: thighTopR * 0.88, rz: thighTopR * 0.96, frontBulge: thighTopR * (0.14 + muscularity * 0.12), backBulge: thighTopR * 0.08, weights: [[1, 1.0]] },
+        { x: 0, y: -thighLen - calfLen * 0.28,        z: 0, rx: calfMaxR * 0.96, rz: calfMaxR * 1.05, backBulge: calfMaxR * 0.32, weights: [[2, 0.94], [1, 0.06]] },
+        // Inferior knee / tibial tuberosity (smooth weight transition for deep bends)
+        { x: 0, y: -thighLen - calfLen * 0.11,        z: kneeR * 0.04, rx: kneeR * 0.94, rz: kneeR * 0.96, frontBulge: kneeR * 0.08, patellaBulge: kneeR * 0.06, grooveBack: kneeR * 0.08, weights: [[1, 0.24], [2, 0.76]] },
+        // Patella (kneecap) apex & popliteal crease
+        { x: 0, y: -thighLen,                         z: kneeR * 0.08, rx: kneeR * 0.98, rz: kneeR * 1.00, frontBulge: kneeR * 0.10, patellaBulge: kneeR * 0.18, grooveBack: kneeR * 0.12, weights: [[1, 0.50], [2, 0.50]] },
+        // Superior knee / suprapatellar & femoral condyles
+        { x: 0, y: -thighLen + thighLen * 0.11,       z: kneeR * 0.04, rx: kneeR * 1.00, rz: kneeR * 1.02, frontBulge: kneeR * 0.10, patellaBulge: kneeR * 0.07, grooveBack: kneeR * 0.08, weights: [[1, 0.76], [2, 0.24]] },
+        // Mid-thigh (vastus lateralis/medialis & rectus femoris)
+        { x: 0, y: -thighLen * 0.54,                  z: 0, rx: thighTopR * 0.88, rz: thighTopR * 0.96, frontBulge: thighTopR * (0.14 + muscularity * 0.12), backBulge: thighTopR * 0.08, weights: [[1, 0.96], [2, 0.04]] },
         // Sub-gluteal fold
         { x: sign * thighTopR * 0.04, y: -thighLen * 0.18, z: 0, rx: thighTopR * 1.02, rz: thighTopR * 1.08, backBulge: thighTopR * (0.16 + fem * 0.08), weights: [[0, 0.18], [1, 0.82]] },
         // Greater trochanter / hip joint
@@ -1081,7 +1089,7 @@ export class HumanoidBuilder {
         { x: pelvisAnchorX, y: pelvisAnchorY,         z: 0, rx: thighTopR * 0.72, rz: hipRz * 0.84, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
-      const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, 82, false), 40, true, true);
+      const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, 88, false), 40, true, true);
       thighBone.add(
         this._makeOutlinedSkinnedMesh(legGeo, skinMat, legBones, `${side}LegSkinnedMesh`)
       );
@@ -1096,19 +1104,12 @@ export class HumanoidBuilder {
       const footW = ankleR * 1.72;
       const soleY = -footH * 0.88;
 
-      // Note: with customRefUp = (0, 1, 0) and T along +Z, ring local +X is lateral and local -Z is dorsal (+Y)
       const footSweepRings = [
-        // Rounded posterior calcaneus heel tip
         { x: 0, y: soleY + footH * 0.46, z: -footLen * 0.28, rx: footW * 0.24, rz: footH * 0.30 },
-        // Calcaneus heel body & Achilles insertion (contacts ground at soleY)
         { x: 0, y: soleY + footH * 0.58, z: -footLen * 0.16, rx: footW * 0.44, rz: footH * 0.58 },
-        // Talus / Navicular high instep dome (tall dorsal arch + plantar arch lift off the ground)
         { x: 0, y: soleY + footH * 0.88, z: -footLen * 0.01, rx: ankleR * 1.06, rz: footH * 0.84, backBulge: footH * 0.16 },
-        // Midfoot cuneiform arch (centerline rises so sole arches cleanly off the floor!)
         { x: 0, y: soleY + footH * 0.72, z:  footLen * 0.23, rx: footW * 0.45, rz: footH * 0.54, backBulge: footH * 0.22 },
-        // Metatarsal ball of the foot (broadest forefoot width, returns to plantar floor contact)
         { x: -sign * footW * 0.03, y: soleY + footH * 0.42, z: footLen * 0.48, rx: footW * 0.55, rz: footH * 0.42, backBulge: footH * 0.12 },
-        // Distal toe-box / metatarsal heads (rounded front edge where 5 toes emerge)
         { x: -sign * footW * 0.04, y: soleY + footH * 0.28, z: footLen * 0.62, rx: footW * 0.47, rz: footH * 0.28 }
       ];
 
