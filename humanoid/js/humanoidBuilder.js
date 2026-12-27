@@ -35,8 +35,9 @@ function weldSeamNormals(geo) {
 }
 
 /**
- * Smoothly subdivides anatomical key-rings along a 3D centerline curve using Catmull-Rom
- * splines, supporting both vertical Y-lofts and curved 3D limb/hip/foot sweeps.
+ * Smoothly subdivides anatomical key-rings along a 3D centerline curve using
+ * arc-length parameterized Catmull-Rom splines + C2 profile smoothing so
+ * specular PBR highlights show zero stacked-cylinder bands at key-ring transitions.
  */
 function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
   if (keyRings.length <= 2 || totalSteps <= keyRings.length) return keyRings;
@@ -49,6 +50,20 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
       }
     }
   }
+
+  // Compute cumulative 3D centerline arc-length for each key-ring so dy/ds is continuous
+  const arcLengths = [0];
+  for (let i = 1; i < safeRings.length; i++) {
+    const a = safeRings[i - 1];
+    const b = safeRings[i];
+    const dx = ((b.x ?? 0) + (b.offsetX || 0)) - ((a.x ?? 0) + (a.offsetX || 0));
+    const dy = b.y - a.y;
+    const dz = ((b.z ?? 0) + (b.offsetZ || 0)) - ((a.z ?? 0) + (a.offsetZ || 0));
+    const dist = Math.max(1e-4, Math.hypot(dx, dy, dz));
+    arcLengths.push(arcLengths[i - 1] + dist);
+  }
+  const totalArc = arcLengths[arcLengths.length - 1] || 1;
+  const sNorm = arcLengths.map((s) => s / totalArc);
 
   const keys = [
     "x", "y", "z", "rx", "rz", "offsetX", "offsetZ",
@@ -64,10 +79,17 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     curves[k] = safeRings.map((r) => r[k] ?? 0);
   }
 
+  // Non-uniform arc-length Catmull-Rom evaluation (eliminates C1 slope kinks at key-rings)
   const sampleChannel = (vals, u) => {
-    const scaled = u * (vals.length - 1);
-    const i1 = Math.min(vals.length - 2, Math.floor(scaled));
-    const f = scaled - i1;
+    let i1 = 0;
+    while (i1 < sNorm.length - 2 && sNorm[i1 + 1] < u) {
+      i1++;
+    }
+    const s1 = sNorm[i1];
+    const s2 = sNorm[i1 + 1];
+    const ds = Math.max(1e-6, s2 - s1);
+    const f = THREE.MathUtils.clamp((u - s1) / ds, 0, 1);
+
     const i0 = Math.max(0, i1 - 1);
     const i2 = Math.min(vals.length - 1, i1 + 1);
     const i3 = Math.min(vals.length - 1, i1 + 2);
@@ -77,9 +99,13 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     const p2 = vals[i2];
     const p3 = vals[i3];
 
-    const t = 0.22;
-    const m1 = t * (p2 - p0);
-    const m2 = t * (p3 - p1);
+    const ds0 = Math.max(1e-6, sNorm[i2] - sNorm[i0]);
+    const ds1 = Math.max(1e-6, sNorm[i3] - sNorm[i1]);
+
+    const tension = 0.45;
+    const m1 = tension * ((p2 - p0) / ds0) * ds;
+    const m2 = tension * ((p3 - p1) / ds1) * ds;
+
     const f2 = f * f;
     const f3 = f2 * f;
 
@@ -92,9 +118,12 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
   };
 
   const sampleWeights = (u) => {
-    const scaled = u * (safeRings.length - 1);
-    const i1 = Math.min(safeRings.length - 2, Math.floor(scaled));
-    const f = scaled - i1;
+    let i1 = 0;
+    while (i1 < sNorm.length - 2 && sNorm[i1 + 1] < u) {
+      i1++;
+    }
+    const ds = Math.max(1e-6, sNorm[i1 + 1] - sNorm[i1]);
+    const f = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp((u - sNorm[i1]) / ds, 0, 1), 0, 1);
     const wA = safeRings[i1].weights || [[0, 1]];
     const wB = safeRings[i1 + 1].weights || wA;
 
@@ -142,6 +171,23 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     }
     out.push(ring);
   }
+
+  // 3-pass binomial smoothing on radial & relief channels to eliminate any C2 curvature banding in PBR
+  const smoothKeys = [
+    "rx", "rz", "offsetX", "offsetZ",
+    "frontBulge", "backBulge", "pecSpread", "scapulaBulge",
+    "grooveFront", "grooveBack", "clavicleRidge", "glenoidIndent", "hipIndent",
+    "malleolusBulge", "patellaBulge"
+  ];
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = out.map((r) => ({ ...r }));
+    for (let i = 1; i < out.length - 1; i++) {
+      for (const k of smoothKeys) {
+        out[i][k] = 0.25 * prev[i - 1][k] + 0.5 * prev[i][k] + 0.25 * prev[i + 1][k];
+      }
+    }
+  }
+
   return out;
 }
 
