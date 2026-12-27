@@ -1,9 +1,65 @@
 import * as THREE from "three";
 
 /**
+ * Solves a Global Natural Cubic Spline (C2 continuous: value, first derivative,
+ * AND second derivative / curvature are all continuous across every key-ring),
+ * eliminating G2 specular Mach bands in Realistic PBR.
+ */
+function buildNaturalCubicSpline(sNorm, vals) {
+  const n = vals.length - 1;
+  if (n < 1) return () => vals[0] ?? 0;
+  if (n === 1) {
+    return (u) => THREE.MathUtils.lerp(vals[0], vals[1], u);
+  }
+
+  const h = new Array(n);
+  for (let i = 0; i < n; i++) {
+    h[i] = Math.max(1e-5, sNorm[i + 1] - sNorm[i]);
+  }
+
+  const alpha = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    alpha[i] =
+      (3 / h[i]) * (vals[i + 1] - vals[i]) -
+      (3 / h[i - 1]) * (vals[i] - vals[i - 1]);
+  }
+
+  // Tridiagonal solve for second derivatives c[i] = S''(s_i) / 2
+  const l = new Array(n + 1).fill(1);
+  const mu = new Array(n + 1).fill(0);
+  const z = new Array(n + 1).fill(0);
+
+  for (let i = 1; i < n; i++) {
+    l[i] = 2 * (sNorm[i + 1] - sNorm[i - 1]) - h[i - 1] * mu[i - 1];
+    mu[i] = h[i] / l[i];
+    z[i] = (alpha[i] - h[i - 1] * z[i - 1]) / l[i];
+  }
+
+  const b = new Array(n).fill(0);
+  const c = new Array(n + 1).fill(0);
+  const d = new Array(n).fill(0);
+
+  for (let j = n - 1; j >= 0; j--) {
+    c[j] = z[j] - mu[j] * c[j + 1];
+    b[j] = (vals[j + 1] - vals[j]) / h[j] - (h[j] * (c[j + 1] + 2 * c[j])) / 3;
+    d[j] = (c[j + 1] - c[j]) / (3 * h[j]);
+  }
+
+  return (u) => {
+    const clampedU = THREE.MathUtils.clamp(u, 0, 1);
+    let i = 0;
+    while (i < n - 1 && sNorm[i + 1] < clampedU) {
+      i++;
+    }
+    const dx = clampedU - sNorm[i];
+    return vals[i] + b[i] * dx + c[i] * dx * dx + d[i] * dx * dx * dx;
+  };
+}
+
+/**
  * Smoothly subdivides anatomical key-rings along a 3D centerline curve using
- * arc-length parameterized Catmull-Rom splines + 4-pass binomial profile smoothing
- * so specular PBR highlights show zero stacked-cylinder bands at key-ring transitions.
+ * arc-length parameterized Global C2 Natural Cubic Splines so specular PBR
+ * highlights show zero stacked-cylinder bands at key-ring transitions.
  */
 function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
   if (keyRings.length <= 2 || totalSteps <= keyRings.length) return keyRings;
@@ -38,48 +94,12 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     "weights"
   ];
 
-  const curves = {};
+  const splines = {};
   for (const k of keys) {
     if (k === "weights") continue;
-    curves[k] = safeRings.map((r) => r[k] ?? 0);
+    const vals = safeRings.map((r) => r[k] ?? 0);
+    splines[k] = buildNaturalCubicSpline(sNorm, vals);
   }
-
-  const sampleChannel = (vals, u) => {
-    let i1 = 0;
-    while (i1 < sNorm.length - 2 && sNorm[i1 + 1] < u) {
-      i1++;
-    }
-    const s1 = sNorm[i1];
-    const s2 = sNorm[i1 + 1];
-    const ds = Math.max(1e-6, s2 - s1);
-    const f = THREE.MathUtils.clamp((u - s1) / ds, 0, 1);
-
-    const i0 = Math.max(0, i1 - 1);
-    const i2 = Math.min(vals.length - 1, i1 + 1);
-    const i3 = Math.min(vals.length - 1, i1 + 2);
-
-    const p0 = vals[i0];
-    const p1 = vals[i1];
-    const p2 = vals[i2];
-    const p3 = vals[i3];
-
-    const ds0 = Math.max(1e-6, sNorm[i2] - sNorm[i0]);
-    const ds1 = Math.max(1e-6, sNorm[i3] - sNorm[i1]);
-
-    const tension = 0.45;
-    const m1 = tension * ((p2 - p0) / ds0) * ds;
-    const m2 = tension * ((p3 - p1) / ds1) * ds;
-
-    const f2 = f * f;
-    const f3 = f2 * f;
-
-    return (
-      (2 * f3 - 3 * f2 + 1) * p1 +
-      (f3 - 2 * f2 + f) * m1 +
-      (-2 * f3 + 3 * f2) * p2 +
-      (f3 - f2) * m2
-    );
-  };
 
   const sampleWeights = (u) => {
     let i1 = 0;
@@ -116,7 +136,7 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
       if (k === "weights") {
         ring.weights = sampleWeights(u);
       } else {
-        ring[k] = sampleChannel(curves[k], u);
+        ring[k] = splines[k](u);
       }
     }
     if (s === 0) {
@@ -134,22 +154,6 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
       ring.y = out[s - 1].y + 1e-5;
     }
     out.push(ring);
-  }
-
-  // 4-pass binomial smoothing on radial, offset & relief channels for C2-smooth PBR highlights
-  const smoothKeys = [
-    "x", "z", "rx", "rz", "offsetX", "offsetZ",
-    "frontBulge", "backBulge", "pecSpread", "scapulaBulge",
-    "grooveFront", "grooveBack", "clavicleRidge", "glenoidIndent", "hipIndent",
-    "malleolusBulge", "patellaBulge"
-  ];
-  for (let pass = 0; pass < 4; pass++) {
-    const prev = out.map((r) => ({ ...r }));
-    for (let i = 1; i < out.length - 1; i++) {
-      for (const k of smoothKeys) {
-        out[i][k] = 0.25 * prev[i - 1][k] + 0.5 * prev[i][k] + 0.25 * prev[i + 1][k];
-      }
-    }
   }
 
   return out;
@@ -388,7 +392,7 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
   }
   geo.setIndex(indices);
 
-  // Symmetric central-difference grid normals (eliminates diagonal triangle Mach banding in PBR)
+  // Symmetric central-difference grid normals
   const normalsArr = new Float32Array(positions.length);
   const pUp = new THREE.Vector3();
   const pDn = new THREE.Vector3();
@@ -1385,7 +1389,7 @@ export class HumanoidBuilder {
     buildArm("Left");
     buildArm("Right");
 
-    // --- 6. SEAMLESS HIP-SWEPT LEGS (PLANAR HORIZONTAL CROSS-SECTIONS), PATELLA KNEECAPS & ARCHED FEET ---
+    // --- 6. SEAMLESS HIP-SWEPT LEGS (GLOBAL C2 SPLINE + PLANAR RINGS), PATELLA KNEECAPS & ARCHED FEET ---
     const buildLeg = (side) => {
       const sign = side === "Left" ? 1 : -1;
       const footH = legH * 0.06;
@@ -1434,7 +1438,6 @@ export class HumanoidBuilder {
         { x: pelvisAnchorX, y: pelvisAnchorY,         z: 0, rx: thighTopR * 0.72, rz: hipRz * 0.84, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
-      // sweepAlongCurve = false keeps every leg cross-section strictly planar & parallel (zero frame-tilt banding!)
       const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, legSteps, false), legRadial, true, false);
       thighBone.add(
         this._makeOutlinedSkinnedMesh(legGeo, skinMat, legBones, `${side}LegSkinnedMesh`)
