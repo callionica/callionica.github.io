@@ -91,7 +91,7 @@ function createProceduralSkinMaps(size = 256) {
   return { normalMap, roughnessMap };
 }
 
-export class RenderPipeline {
+export class RendererPipeline {
   constructor(canvas) {
     this.canvas = canvas;
     this.mode = "cartoon-outline";
