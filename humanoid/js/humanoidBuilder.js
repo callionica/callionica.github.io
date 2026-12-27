@@ -1,43 +1,9 @@
 import * as THREE from "three";
 
 /**
- * Averages vertex normals across coincident 3D positions (such as UV seam vertices
- * at u=0 and u=1) so lofted surfaces shade without a vertical seam crease.
- */
-function weldSeamNormals(geo) {
-  const pos = geo.attributes.position;
-  const norm = geo.attributes.normal;
-  if (!pos || !norm) return geo;
-
-  const map = new Map();
-  const keyFor = (i) =>
-    `${Math.round(pos.getX(i) * 1e5)}_${Math.round(pos.getY(i) * 1e5)}_${Math.round(pos.getZ(i) * 1e5)}`;
-
-  for (let i = 0; i < pos.count; i++) {
-    const k = keyFor(i);
-    let acc = map.get(k);
-    if (!acc) {
-      acc = [0, 0, 0];
-      map.set(k, acc);
-    }
-    acc[0] += norm.getX(i);
-    acc[1] += norm.getY(i);
-    acc[2] += norm.getZ(i);
-  }
-
-  for (let i = 0; i < pos.count; i++) {
-    const acc = map.get(keyFor(i));
-    const len = Math.hypot(acc[0], acc[1], acc[2]) || 1;
-    norm.setXYZ(i, acc[0] / len, acc[1] / len, acc[2] / len);
-  }
-  norm.needsUpdate = true;
-  return geo;
-}
-
-/**
  * Smoothly subdivides anatomical key-rings along a 3D centerline curve using
- * arc-length parameterized Catmull-Rom splines + C2 profile smoothing so
- * specular PBR highlights show zero stacked-cylinder bands at key-ring transitions.
+ * arc-length parameterized Catmull-Rom splines + 4-pass binomial profile smoothing
+ * so specular PBR highlights show zero stacked-cylinder bands at key-ring transitions.
  */
 function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
   if (keyRings.length <= 2 || totalSteps <= keyRings.length) return keyRings;
@@ -51,7 +17,6 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     }
   }
 
-  // Compute cumulative 3D centerline arc-length for each key-ring so dy/ds is continuous
   const arcLengths = [0];
   for (let i = 1; i < safeRings.length; i++) {
     const a = safeRings[i - 1];
@@ -79,7 +44,6 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     curves[k] = safeRings.map((r) => r[k] ?? 0);
   }
 
-  // Non-uniform arc-length Catmull-Rom evaluation (eliminates C1 slope kinks at key-rings)
   const sampleChannel = (vals, u) => {
     let i1 = 0;
     while (i1 < sNorm.length - 2 && sNorm[i1 + 1] < u) {
@@ -172,14 +136,14 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     out.push(ring);
   }
 
-  // 3-pass binomial smoothing on radial & relief channels to eliminate any C2 curvature banding in PBR
+  // 4-pass binomial smoothing on radial, offset & relief channels for C2-smooth PBR highlights
   const smoothKeys = [
-    "rx", "rz", "offsetX", "offsetZ",
+    "x", "z", "rx", "rz", "offsetX", "offsetZ",
     "frontBulge", "backBulge", "pecSpread", "scapulaBulge",
     "grooveFront", "grooveBack", "clavicleRidge", "glenoidIndent", "hipIndent",
     "malleolusBulge", "patellaBulge"
   ];
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const prev = out.map((r) => ({ ...r }));
     for (let i = 1; i < out.length - 1; i++) {
       for (const k of smoothKeys) {
@@ -192,8 +156,8 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
 }
 
 /**
- * Generates an outward-facing lofted BufferGeometry using torsion-free
- * Parallel-Transport frames along 3D limb curves and smooth anatomical muscle relief.
+ * Generates an outward-facing lofted BufferGeometry with symmetric central-difference
+ * grid normals (eliminating diagonal triangle Mach banding in Realistic PBR).
  */
 function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweepAlongCurve = false, customRefUp = null) {
   const positions = [];
@@ -318,12 +282,12 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
       }
 
       if (malleolusBulge !== 0) {
-        const sideKnob = Math.pow(Math.abs(cosT), 2.4) * Math.exp(-(sinT * sinT) / 0.42);
+        const sideKnob = Math.pow(Math.abs(cosT), 2.4) * Math.exp(-(sinT * sinT) / 0.45);
         lx += Math.sign(cosT) * sideKnob * malleolusBulge;
       }
 
       if (sinT > 0.25 && patellaBulge !== 0) {
-        const capMask = Math.exp(-(cosT * cosT) / 0.22) * Math.pow(sinT, 1.8);
+        const capMask = Math.exp(-(cosT * cosT) / 0.24) * Math.pow(sinT, 1.8);
         lz += capMask * patellaBulge;
       }
 
@@ -349,7 +313,6 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
         lz += cornerMask * r.rz * jawSquare * 0.45;
       }
 
-      // Broadened Gaussian groove widths (0.11 instead of 0.048) to prevent sharp shading creases
       if (sinT > 0.15 && grooveFront !== 0) {
         const centerFactor = Math.exp(-(cosT * cosT) / 0.11) * Math.pow(sinT, 1.6);
         lz -= centerFactor * grooveFront;
@@ -424,17 +387,69 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
     geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeights, 4));
   }
   geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return weldSeamNormals(geo);
+
+  // Symmetric central-difference grid normals (eliminates diagonal triangle Mach banding in PBR)
+  const normalsArr = new Float32Array(positions.length);
+  const pUp = new THREE.Vector3();
+  const pDn = new THREE.Vector3();
+  const pRt = new THREE.Vector3();
+  const pLt = new THREE.Vector3();
+  const dV = new THREE.Vector3();
+  const dU = new THREE.Vector3();
+  const nVec = new THREE.Vector3();
+
+  const getPos = (ri, rj, target) => {
+    const idx = (ri * cols + rj) * 3;
+    target.set(positions[idx], positions[idx + 1], positions[idx + 2]);
+  };
+
+  for (let i = 0; i < ringCount; i++) {
+    const iPrev = Math.max(0, i - 1);
+    const iNext = Math.min(ringCount - 1, i + 1);
+
+    for (let j = 0; j <= radialSegments; j++) {
+      const jWrap = j % radialSegments;
+      const jPrev = (jWrap - 1 + radialSegments) % radialSegments;
+      const jNext = (jWrap + 1) % radialSegments;
+
+      getPos(iNext, jWrap, pUp);
+      getPos(iPrev, jWrap, pDn);
+      getPos(i, jNext, pRt);
+      getPos(i, jPrev, pLt);
+
+      dV.subVectors(pUp, pDn);
+      dU.subVectors(pRt, pLt);
+
+      nVec.crossVectors(dV, dU);
+      if (nVec.lengthSq() < 1e-16) {
+        nVec.set(0, i === 0 ? -1 : 1, 0);
+      } else {
+        nVec.normalize();
+      }
+
+      const outIdx = (i * cols + j) * 3;
+      normalsArr[outIdx] = nVec.x;
+      normalsArr[outIdx + 1] = nVec.y;
+      normalsArr[outIdx + 2] = nVec.z;
+    }
+  }
+
+  normalsArr[bottomCenterIdx * 3] = 0;
+  normalsArr[bottomCenterIdx * 3 + 1] = -1;
+  normalsArr[bottomCenterIdx * 3 + 2] = 0;
+
+  normalsArr[topCenterIdx * 3] = 0;
+  normalsArr[topCenterIdx * 3 + 1] = 1;
+  normalsArr[topCenterIdx * 3 + 2] = 0;
+
+  geo.setAttribute("normal", new THREE.BufferAttribute(normalsArr, 3));
+  return geo;
 }
 
 /**
  * Dikko Edge-Loop Head Generator:
- * Builds a quad-topology head projected onto anatomical facial edge loops:
- * - Concentric orbital (raccoon-mask) loops around left & right eye sockets
- * - Concentric oral/muzzle loop around the mouth and nasolabial fold
- * - Zygomatic cheekbone & jawline edge-loop contour
- * - Extruded cranium dome and submental/chin wedge
+ * Builds a quad-topology head projected onto anatomical facial edge loops
+ * with symmetric central-difference grid normals.
  */
 function createDikkoLoopHeadGeometry({
   yHeadBase, headH, headRx, headRz,
@@ -575,8 +590,55 @@ function createDikkoLoopHeadGeometry({
   geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndices, 4));
   geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeights, 4));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return weldSeamNormals(geo);
+
+  // Symmetric central-difference grid normals
+  const normalsArr = new Float32Array(positions.length);
+  const pUp = new THREE.Vector3();
+  const pDn = new THREE.Vector3();
+  const pRt = new THREE.Vector3();
+  const pLt = new THREE.Vector3();
+  const dV = new THREE.Vector3();
+  const dU = new THREE.Vector3();
+  const nVec = new THREE.Vector3();
+
+  const getPos = (ri, rj, target) => {
+    const idx = (ri * cols + rj) * 3;
+    target.set(positions[idx], positions[idx + 1], positions[idx + 2]);
+  };
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const ivPrev = Math.max(0, iv - 1);
+    const ivNext = Math.min(segV, iv + 1);
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const iuWrap = iu % segU;
+      const iuPrev = (iuWrap - 1 + segU) % segU;
+      const iuNext = (iuWrap + 1) % segU;
+
+      getPos(ivPrev, iuWrap, pUp);
+      getPos(ivNext, iuWrap, pDn);
+      getPos(iv, iuNext, pRt);
+      getPos(iv, iuPrev, pLt);
+
+      dV.subVectors(pUp, pDn);
+      dU.subVectors(pRt, pLt);
+
+      nVec.crossVectors(dV, dU);
+      if (nVec.lengthSq() < 1e-16) {
+        nVec.set(0, iv === 0 ? 1 : -1, 0);
+      } else {
+        nVec.normalize();
+      }
+
+      const outIdx = (iv * cols + iu) * 3;
+      normalsArr[outIdx] = nVec.x;
+      normalsArr[outIdx + 1] = nVec.y;
+      normalsArr[outIdx + 2] = nVec.z;
+    }
+  }
+
+  geo.setAttribute("normal", new THREE.BufferAttribute(normalsArr, 3));
+  return geo;
 }
 
 export class HumanoidBuilder {
@@ -1205,6 +1267,7 @@ export class HumanoidBuilder {
       );
       headBone.add(this._makeOutlinedMesh(earGeo, skinMat, `${side}EarMesh`));
     }
+
     // --- 5. DELTOID BALL-AND-SOCKET ARM, DISTINCT WRIST & FULL-SCALE HANDS ---
     const buildArm = (side) => {
       const sign = side === "Left" ? 1 : -1;
@@ -1322,7 +1385,7 @@ export class HumanoidBuilder {
     buildArm("Left");
     buildArm("Right");
 
-    // --- 6. SEAMLESS HIP-SWEPT LEGS, SCULPTED PATELLA KNEECAPS & ARCHED FEET ---
+    // --- 6. SEAMLESS HIP-SWEPT LEGS (PLANAR HORIZONTAL CROSS-SECTIONS), PATELLA KNEECAPS & ARCHED FEET ---
     const buildLeg = (side) => {
       const sign = side === "Left" ? 1 : -1;
       const footH = legH * 0.06;
@@ -1357,21 +1420,22 @@ export class HumanoidBuilder {
       const pelvisAnchorY = pelvisH * 0.28 - hipY;
 
       const legKeyRings = [
-        { x: 0, y: -thighLen - calfLen - footH * 0.34, z: 0, rx: ankleR * 0.90, rz: ankleR * 1.05, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen - footH * 0.06, z: 0, rx: ankleR * 1.06, rz: ankleR * 1.14, malleolusBulge: ankleR * 0.24, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen * 0.88,        z: -ankleR * 0.05, rx: ankleR * 0.82, rz: ankleR * 0.94, backBulge: ankleR * 0.16, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen * 0.60,        z: -ankleR * 0.03, rx: calfMaxR * 0.80, rz: calfMaxR * 0.86, backBulge: calfMaxR * 0.22, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen * 0.28,        z: 0, rx: calfMaxR * 0.96, rz: calfMaxR * 1.05, backBulge: calfMaxR * 0.32, weights: [[2, 0.94], [1, 0.06]] },
-        { x: 0, y: -thighLen - calfLen * 0.11,        z: kneeR * 0.04, rx: kneeR * 0.94, rz: kneeR * 0.96, frontBulge: kneeR * 0.08, patellaBulge: kneeR * 0.06, grooveBack: kneeR * 0.08, weights: [[1, 0.24], [2, 0.76]] },
-        { x: 0, y: -thighLen,                         z: kneeR * 0.08, rx: kneeR * 0.98, rz: kneeR * 1.00, frontBulge: kneeR * 0.10, patellaBulge: kneeR * 0.18, grooveBack: kneeR * 0.12, weights: [[1, 0.50], [2, 0.50]] },
-        { x: 0, y: -thighLen + thighLen * 0.11,       z: kneeR * 0.04, rx: kneeR * 1.00, rz: kneeR * 1.02, frontBulge: kneeR * 0.10, patellaBulge: kneeR * 0.07, grooveBack: kneeR * 0.08, weights: [[1, 0.76], [2, 0.24]] },
+        { x: 0, y: -thighLen - calfLen - footH * 0.34, z: 0, rx: ankleR * 0.92, rz: ankleR * 1.04, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen - footH * 0.06, z: 0, rx: ankleR * 1.02, rz: ankleR * 1.10, malleolusBulge: ankleR * 0.12, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen * 0.88,        z: -ankleR * 0.04, rx: ankleR * 0.88, rz: ankleR * 0.96, backBulge: ankleR * 0.12, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen * 0.62,        z: -ankleR * 0.02, rx: calfMaxR * 0.76, rz: calfMaxR * 0.82, backBulge: calfMaxR * 0.20, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen * 0.30,        z: 0, rx: calfMaxR * 0.95, rz: calfMaxR * 1.02, backBulge: calfMaxR * 0.28, weights: [[2, 0.94], [1, 0.06]] },
+        { x: 0, y: -thighLen - calfLen * 0.12,        z: kneeR * 0.03, rx: kneeR * 0.95, rz: kneeR * 0.97, frontBulge: kneeR * 0.07, patellaBulge: kneeR * 0.07, grooveBack: kneeR * 0.07, weights: [[1, 0.24], [2, 0.76]] },
+        { x: 0, y: -thighLen,                         z: kneeR * 0.06, rx: kneeR * 0.98, rz: kneeR * 1.00, frontBulge: kneeR * 0.09, patellaBulge: kneeR * 0.12, grooveBack: kneeR * 0.10, weights: [[1, 0.50], [2, 0.50]] },
+        { x: 0, y: -thighLen + thighLen * 0.12,       z: kneeR * 0.03, rx: kneeR * 1.00, rz: kneeR * 1.02, frontBulge: kneeR * 0.08, patellaBulge: kneeR * 0.06, grooveBack: kneeR * 0.07, weights: [[1, 0.76], [2, 0.24]] },
         { x: 0, y: -thighLen * 0.54,                  z: 0, rx: thighTopR * 0.88, rz: thighTopR * 0.96, frontBulge: thighTopR * (0.14 + muscularity * 0.12), backBulge: thighTopR * 0.08, weights: [[1, 0.96], [2, 0.04]] },
         { x: sign * thighTopR * 0.04, y: -thighLen * 0.18, z: 0, rx: thighTopR * 1.02, rz: thighTopR * 1.08, backBulge: thighTopR * (0.16 + fem * 0.08), weights: [[0, 0.18], [1, 0.82]] },
         { x: -sign * thighTopR * 0.04, y: 0.0,        z: 0, rx: thighTopR * 0.98, rz: thighTopR * 1.06, backBulge: thighTopR * (0.18 + fem * 0.10), weights: [[0, 0.48], [1, 0.52]] },
         { x: pelvisAnchorX, y: pelvisAnchorY,         z: 0, rx: thighTopR * 0.72, rz: hipRz * 0.84, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
-      const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, legSteps, false), legRadial, true, true);
+      // sweepAlongCurve = false keeps every leg cross-section strictly planar & parallel (zero frame-tilt banding!)
+      const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, legSteps, false), legRadial, true, false);
       thighBone.add(
         this._makeOutlinedSkinnedMesh(legGeo, skinMat, legBones, `${side}LegSkinnedMesh`)
       );
