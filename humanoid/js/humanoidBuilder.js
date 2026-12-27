@@ -847,12 +847,13 @@ export class HumanoidBuilder {
     const yClavicle = yChestBase + chestH * 0.80;
     const yHeadBase = yClavicle + neckH * 0.86;
 
+    // Gentle, broadly distributed thoracic relief so C2 splines never overshoot into chest/scapula lumps
     const muscNorm = THREE.MathUtils.clamp((muscularity - 0.1) / 1.4, 0, 1);
-    const pecBulge = fem * S * 0.028 * (0.85 + bulk * 0.18) + masc * S * 0.024 * muscNorm;
-    const pecLateralSweep = chestRz * (0.04 + muscNorm * 0.16);
-    const latBulge = chestRz * (0.04 + muscNorm * 0.18);
-    const scapulaRelief = chestRz * (0.015 + Math.pow(muscNorm, 1.15) * 0.14);
-    const clavProminence = chestRz * (0.02 + muscNorm * 0.045);
+    const pecBulge = fem * S * 0.022 * (0.85 + bulk * 0.14) + masc * S * 0.015 * muscNorm;
+    const pecLateralSweep = chestRz * (0.02 + muscNorm * 0.09);
+    const latBulge = chestRz * (0.025 + muscNorm * 0.10);
+    const scapulaRelief = chestRz * (0.008 + Math.pow(muscNorm, 1.1) * 0.065);
+    const clavProminence = chestRz * (0.012 + muscNorm * 0.025);
 
     const headRx = headH * 0.36;
     const headRz = headH * 0.43;
@@ -863,13 +864,13 @@ export class HumanoidBuilder {
     const submentalCenterZ = (neckTopZ - neckRz * 0.85 + chinTipZ) * 0.5;
     const submentalHalfZ = (chinTipZ - (neckTopZ - neckRz * 0.85)) * 0.5;
 
-    // --- 2. UNIFIED TORSO + DIAGONAL SHOULDER-TO-NECK SLOPE + DEEP SUB-CRANIAL ANCHOR ---
+    // --- 2. UNIFIED TORSO + SMOOTH CHEST/SCAPULA ENVELOPE + DEEP SUB-CRANIAL ANCHOR ---
     const ySkullEntry = yHeadBase + headH * 0.36;
     const skullAnchorZ = THREE.MathUtils.lerp(neckTopZ, craniumCenterZ, 0.52);
     const yUpperChest = THREE.MathUtils.lerp(yAxilla, yClavicle, 0.52);
 
-    const acromionRx = THREE.MathUtils.lerp(chestRx * 0.94, neckRx * (1.28 + muscNorm * 0.26), 0.58);
-    const lowTrapRx = THREE.MathUtils.lerp(acromionRx, neckRx * (1.08 + muscNorm * 0.16), 0.55);
+    const acromionRx = THREE.MathUtils.lerp(chestRx * 0.94, neckRx * (1.28 + muscNorm * 0.24), 0.58);
+    const lowTrapRx = THREE.MathUtils.lerp(acromionRx, neckRx * (1.08 + muscNorm * 0.14), 0.55);
     const midNeckRx = THREE.MathUtils.lerp(lowTrapRx, neckRx * 0.98, 0.72);
 
     const torsoNeckKeyRings = [
@@ -877,126 +878,135 @@ export class HumanoidBuilder {
         y: -pelvisH * 0.48,
         rx: hipRx * 0.52,
         rz: hipRz * 0.62,
-        backBulge: hipRz * 0.12,
-        grooveBack: hipRz * 0.08,
-        hipIndent: hipRx * 0.05,
+        backBulge: hipRz * 0.10,
+        grooveBack: hipRz * 0.06,
+        hipIndent: hipRx * 0.04,
         weights: [[0, 1.0]]
       },
       {
         y: -pelvisH * 0.18,
         rx: hipRx * 0.94,
         rz: hipRz * 0.95,
-        backBulge: hipRz * (0.34 + fem * 0.12),
-        grooveBack: hipRz * 0.12,
-        hipIndent: hipRx * 0.09,
+        backBulge: hipRz * (0.28 + fem * 0.10),
+        grooveBack: hipRz * 0.09,
+        hipIndent: hipRx * 0.07,
         weights: [[0, 1.0]]
       },
       {
         y: pelvisH * 0.15,
         rx: hipRx * 1.02,
         rz: hipRz * 1.00,
-        backBulge: hipRz * (0.28 + fem * 0.10),
-        grooveBack: hipRz * 0.10,
-        hipIndent: hipRx * 0.05,
+        backBulge: hipRz * (0.22 + fem * 0.08),
+        grooveBack: hipRz * 0.08,
+        hipIndent: hipRx * 0.04,
         weights: [[0, 0.9], [1, 0.1]]
       },
       {
         y: yPelvisTop,
         rx: hipRx * 0.88,
         rz: hipRz * 0.90,
-        frontBulge: hipRz * 0.06,
-        grooveFront: waistRz * 0.05,
-        grooveBack: waistRz * 0.08,
+        frontBulge: hipRz * 0.05,
+        grooveFront: waistRz * 0.04,
+        grooveBack: waistRz * 0.06,
         weights: [[0, 0.5], [1, 0.5]]
       },
       {
         y: yPelvisTop + abdomenH * 0.45,
         rx: waistRx,
         rz: waistRz,
-        frontBulge: waistRz * (0.06 + muscNorm * 0.12),
-        backBulge: -waistRz * 0.06,
-        grooveFront: waistRz * (0.04 + muscNorm * 0.08),
-        grooveBack: waistRz * (0.08 + muscNorm * 0.08),
+        frontBulge: waistRz * (0.05 + muscNorm * 0.09),
+        backBulge: -waistRz * 0.04,
+        grooveFront: waistRz * (0.03 + muscNorm * 0.06),
+        grooveBack: waistRz * (0.06 + muscNorm * 0.06),
         weights: [[1, 0.88], [2, 0.12]]
       },
       {
         y: yPelvisTop + abdomenH * 0.85,
         rx: diaphragmRx,
         rz: diaphragmRz,
-        frontBulge: diaphragmRz * (0.06 + muscNorm * 0.08),
-        grooveFront: diaphragmRz * (0.05 + muscNorm * 0.07),
-        grooveBack: diaphragmRz * (0.08 + muscNorm * 0.08),
+        frontBulge: diaphragmRz * (0.05 + muscNorm * 0.06),
+        backBulge: latBulge * 0.28,
+        scapulaBulge: scapulaRelief * 0.25,
+        grooveFront: diaphragmRz * (0.04 + muscNorm * 0.05),
+        grooveBack: diaphragmRz * (0.06 + muscNorm * 0.06),
         weights: [[1, 0.45], [2, 0.55]]
       },
+      // Lower ribcage & V-taper latissimus dorsi (broad ramp into mid-thorax)
       {
         y: yChestBase + chestH * 0.22,
-        rx: chestRx * (0.87 + muscNorm * 0.04),
+        rx: chestRx * (0.87 + muscNorm * 0.03),
         rz: chestRz * 0.95,
-        frontBulge: pecBulge * 0.52,
+        frontBulge: pecBulge * 0.62,
         backBulge: latBulge * 0.68,
-        pecSpread: pecLateralSweep * 0.58,
-        scapulaBulge: scapulaRelief * 0.42,
-        grooveFront: chestRz * (0.05 + muscNorm * 0.07),
-        grooveBack: chestRz * (0.08 + muscNorm * 0.08),
-        glenoidIndent: chestRx * 0.03,
+        pecSpread: pecLateralSweep * 0.62,
+        scapulaBulge: scapulaRelief * 0.65,
+        grooveFront: chestRz * (0.04 + muscNorm * 0.05),
+        grooveBack: chestRz * (0.06 + muscNorm * 0.06),
+        glenoidIndent: chestRx * 0.025,
         weights: [[1, 0.12], [2, 0.88]]
       },
+      // Mid-thorax (smooth pectoral & scapular arch)
       {
         y: yAxilla,
         rx: chestRx * 0.95,
         rz: chestRz * 0.98,
         offsetZ: neckBaseZ * 0.14,
         frontBulge: pecBulge,
-        backBulge: latBulge * 0.82,
+        backBulge: latBulge * 0.92,
         pecSpread: pecLateralSweep,
         scapulaBulge: scapulaRelief,
-        grooveFront: chestRz * (0.07 + muscNorm * 0.08),
-        grooveBack: chestRz * (0.08 + muscNorm * 0.09),
-        glenoidIndent: chestRx * 0.09,
+        grooveFront: chestRz * (0.05 + muscNorm * 0.06),
+        grooveBack: chestRz * (0.06 + muscNorm * 0.07),
+        glenoidIndent: chestRx * 0.065,
         weights: [[2, 1.0]]
       },
+      // Upper chest / infraclavicular slope (gradual taper so upper back & chest stay smooth)
       {
         y: yUpperChest,
-        rx: chestRx * 0.80,
-        rz: chestRz * 0.82,
+        rx: chestRx * 0.81,
+        rz: chestRz * 0.84,
         offsetZ: neckBaseZ * 0.42,
-        frontBulge: pecBulge * 0.42,
-        backBulge: latBulge * 0.36,
-        pecSpread: pecLateralSweep * 0.38,
-        scapulaBulge: scapulaRelief * 0.32,
-        grooveFront: chestRz * (0.08 + muscNorm * 0.05),
-        grooveBack: chestRz * (0.07 + muscNorm * 0.06),
-        glenoidIndent: chestRx * 0.05,
+        frontBulge: pecBulge * 0.58,
+        backBulge: latBulge * 0.55,
+        pecSpread: pecLateralSweep * 0.54,
+        scapulaBulge: scapulaRelief * 0.58,
+        grooveFront: chestRz * (0.06 + muscNorm * 0.04),
+        grooveBack: chestRz * (0.05 + muscNorm * 0.05),
+        glenoidIndent: chestRx * 0.035,
         weights: [[2, 0.92], [3, 0.08]]
       },
+      // Clavicle & Trapezius base
       {
         y: yClavicle,
         rx: acromionRx,
-        rz: THREE.MathUtils.lerp(chestRz * 0.68, neckRz * 1.12, 0.42),
+        rz: THREE.MathUtils.lerp(chestRz * 0.70, neckRz * 1.12, 0.42),
         offsetZ: neckBaseZ * 0.74,
-        frontBulge: chestRz * (0.02 + muscNorm * 0.03),
-        backBulge: chestRz * (0.03 + muscNorm * 0.09),
-        grooveFront: chestRz * (0.09 + muscNorm * 0.05),
-        grooveBack: chestRz * (0.06 + muscNorm * 0.06),
+        frontBulge: chestRz * (0.015 + muscNorm * 0.02),
+        backBulge: latBulge * 0.22,
+        scapulaBulge: scapulaRelief * 0.20,
+        grooveFront: chestRz * (0.06 + muscNorm * 0.04),
+        grooveBack: chestRz * (0.04 + muscNorm * 0.04),
         clavicleRidge: clavProminence,
         weights: [[2, 0.76], [3, 0.24]]
       },
+      // Lower Trapezius ramp
       {
         y: yClavicle + neckH * 0.24,
         rx: lowTrapRx,
-        rz: Math.min(chestRz * 0.70, neckRz * (1.04 + muscNorm * 0.14)),
+        rz: Math.min(chestRz * 0.70, neckRz * (1.04 + muscNorm * 0.12)),
         offsetZ: THREE.MathUtils.lerp(neckBaseZ * 0.82, neckTopZ, 0.26),
-        backBulge: neckRz * muscNorm * 0.14,
-        grooveFront: neckRz * 0.06,
-        grooveBack: neckRz * (0.06 + muscNorm * 0.05),
+        backBulge: neckRz * muscNorm * 0.08,
+        grooveFront: neckRz * 0.04,
+        grooveBack: neckRz * (0.04 + muscNorm * 0.04),
         weights: [[2, 0.36], [3, 0.64]]
       },
+      // Mid-neck column
       {
         y: yClavicle + neckH * 0.56,
         rx: midNeckRx,
-        rz: Math.min(chestRz * 0.68, neckRz * (1.00 + muscNorm * 0.05)),
+        rz: Math.min(chestRz * 0.68, neckRz * (1.00 + muscNorm * 0.04)),
         offsetZ: THREE.MathUtils.lerp(neckBaseZ, neckTopZ, 0.62),
-        grooveBack: neckRz * 0.06,
+        grooveBack: neckRz * 0.04,
         weights: [[2, 0.08], [3, 0.88], [4, 0.04]]
       },
       // Upper neck at hyoid / under-chin level
@@ -1005,7 +1015,7 @@ export class HumanoidBuilder {
         rx: neckRx * 0.96,
         rz: neckRz * 0.98,
         offsetZ: neckTopZ,
-        grooveBack: neckRz * 0.04,
+        grooveBack: neckRz * 0.03,
         weights: [[3, 0.72], [4, 0.28]]
       },
       // Sub-cranial collar (keeps even the thinnest neck firmly anchored inside skull & jaw)
@@ -1032,10 +1042,10 @@ export class HumanoidBuilder {
     );
 
     const shortsKeyRings = [
-      { y: -pelvisH * 0.46, rx: hipRx * 0.58, rz: hipRz * 0.68, backBulge: hipRz * 0.13, grooveBack: hipRz * 0.07, weights: [[0, 1.0]] },
-      { y: -pelvisH * 0.16, rx: hipRx * 0.975, rz: hipRz * 0.985, backBulge: hipRz * (0.35 + fem * 0.12), grooveBack: hipRz * 0.10, weights: [[0, 1.0]] },
-      { y: pelvisH * 0.15,  rx: hipRx * 1.045, rz: hipRz * 1.025, backBulge: hipRz * (0.29 + fem * 0.10), grooveBack: hipRz * 0.09, weights: [[0, 0.9], [1, 0.1]] },
-      { y: yPelvisTop + abdomenH * 0.04, rx: hipRx * 0.905, rz: hipRz * 0.925, frontBulge: hipRz * 0.06, weights: [[0, 0.5], [1, 0.5]] }
+      { y: -pelvisH * 0.46, rx: hipRx * 0.58, rz: hipRz * 0.68, backBulge: hipRz * 0.11, grooveBack: hipRz * 0.06, weights: [[0, 1.0]] },
+      { y: -pelvisH * 0.16, rx: hipRx * 0.975, rz: hipRz * 0.985, backBulge: hipRz * (0.29 + fem * 0.10), grooveBack: hipRz * 0.08, weights: [[0, 1.0]] },
+      { y: pelvisH * 0.15,  rx: hipRx * 1.045, rz: hipRz * 1.025, backBulge: hipRz * (0.23 + fem * 0.08), grooveBack: hipRz * 0.07, weights: [[0, 0.9], [1, 0.1]] },
+      { y: yPelvisTop + abdomenH * 0.04, rx: hipRx * 0.905, rz: hipRz * 0.925, frontBulge: hipRz * 0.05, weights: [[0, 0.5], [1, 0.5]] }
     ];
     const shortsGeo = createLoftedGeometry(subdivideRings(shortsKeyRings, shortsSteps), shortsRadial, true);
     hipsBone.add(
@@ -1272,7 +1282,7 @@ export class HumanoidBuilder {
       headBone.add(this._makeOutlinedMesh(earGeo, skinMat, `${side}EarMesh`));
     }
 
-    // --- 5. DELTOID BALL-AND-SOCKET ARM, DISTINCT WRIST & FULL-SCALE HANDS ---
+    // --- 5. DELTOID BALL-AND-SOCKET ARM, PROPER WRIST CUFF & FULL-SCALE HANDS ---
     const buildArm = (side) => {
       const sign = side === "Left" ? 1 : -1;
       const upperLen = armTotalLen * 0.45;
@@ -1285,8 +1295,8 @@ export class HumanoidBuilder {
       const elbowR = S * 0.027 * (0.86 + muscularity * 0.18);
       const forearmR = S * 0.032 * (0.84 + muscularity * 0.26);
 
-      const wristRx = S * 0.0155 * (0.88 + muscularity * 0.12);
-      const wristRz = S * 0.0215 * (0.88 + muscularity * 0.12);
+      const wristRx = S * 0.0195 * (0.88 + muscularity * 0.16);
+      const wristRz = S * 0.0265 * (0.88 + muscularity * 0.16);
 
       const glenoidX = sign * (chestRx * 0.78 + deltR * 0.16);
       const glenoidY = chestH * 0.72;
@@ -1307,22 +1317,22 @@ export class HumanoidBuilder {
       const armBones = [chestBone, upperArmBone, forearmBone];
 
       const palmLen = baseHandLen * 0.52 * palmHeightScale;
-      const palmRx = wristRx * (0.78 + palmWidthScale * 0.22);
-      const palmRz = wristRz * 1.66 * palmWidthScale;
+      const palmRx = wristRx * (0.74 + palmWidthScale * 0.18);
+      const palmRz = wristRz * 1.46 * palmWidthScale;
 
       const armKeyRings = [
-        { y: -upperLen - foreLen - palmLen,        rx: palmRx * 0.46, rz: palmRz * 0.74, offsetZ: wristRz * 0.05, weights: [[2, 1.0]] },
-        { y: -upperLen - foreLen - palmLen * 0.58, rx: palmRx * 0.82, rz: palmRz * 1.02, offsetZ: wristRz * 0.05, frontBulge: palmRx * 0.22, weights: [[2, 1.0]] },
-        { y: -upperLen - foreLen - palmLen * 0.18, rx: palmRx * 0.94, rz: palmRz * 0.86, offsetZ: wristRz * 0.02, frontBulge: palmRx * 0.16, weights: [[2, 1.0]] },
-        { y: -upperLen - foreLen,                  rx: wristRx * 0.88, rz: wristRz * 0.90, weights: [[2, 1.0]] },
-        { y: -upperLen - foreLen * 0.90,           rx: wristRx * 1.04, rz: wristRz * 1.12, weights: [[2, 1.0]] },
-        { y: -upperLen - foreLen * 0.62,           rx: forearmR * 0.78, rz: forearmR * 0.86, weights: [[2, 1.0]] },
-        { y: -upperLen - foreLen * 0.24,           rx: forearmR * 1.00, rz: forearmR * 1.06, frontBulge: forearmR * 0.12 * muscularity, weights: [[2, 0.96], [1, 0.04]] },
-        { y: -upperLen - foreLen * 0.07,           rx: elbowR * 0.96, rz: elbowR * 0.98, backBulge: elbowR * 0.10, weights: [[1, 0.35], [2, 0.65]] },
-        { y: -upperLen + upperLen * 0.07,          rx: elbowR * 0.98, rz: elbowR * 1.00, backBulge: elbowR * 0.08, weights: [[1, 0.68], [2, 0.32]] },
-        { y: -upperLen * 0.54,                     rx: bicepsRx, rz: bicepsRz, frontBulge: bicepsRz * (0.14 + muscularity * 0.24), backBulge: bicepsRz * (0.10 + muscularity * 0.18), weights: [[1, 1.0]] },
-        { y: -upperLen * 0.25,                     rx: deltR * 0.96, rz: deltR * 1.04, frontBulge: deltR * 0.10 * muscularity, backBulge: deltR * 0.10 * muscularity, weights: [[0, 0.16], [1, 0.84]] },
-        { y: -deltR * 0.02,                        rx: deltR * 1.08, rz: deltR * 1.16, offsetX: -sign * deltR * 0.04, frontBulge: deltR * 0.08 * muscularity, backBulge: deltR * 0.10 * muscularity, weights: [[0, 0.36], [1, 0.64]] },
+        { y: -upperLen - foreLen - palmLen,        rx: palmRx * 0.50, rz: palmRz * 0.78, offsetZ: wristRz * 0.04, weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen - palmLen * 0.58, rx: palmRx * 0.86, rz: palmRz * 1.00, offsetZ: wristRz * 0.04, frontBulge: palmRx * 0.16, weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen - palmLen * 0.22, rx: palmRx * 0.94, rz: palmRz * 0.88, offsetZ: wristRz * 0.02, frontBulge: palmRx * 0.10, weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen,                  rx: wristRx * 0.96, rz: wristRz * 0.98, weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen * 0.92,           rx: wristRx * 1.06, rz: wristRz * 1.12, weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen * 0.64,           rx: THREE.MathUtils.lerp(wristRx * 1.06, forearmR * 0.92, 0.52), rz: THREE.MathUtils.lerp(wristRz * 1.12, forearmR * 0.98, 0.52), weights: [[2, 1.0]] },
+        { y: -upperLen - foreLen * 0.26,           rx: forearmR * 0.98, rz: forearmR * 1.04, frontBulge: forearmR * 0.08 * muscularity, weights: [[2, 0.96], [1, 0.04]] },
+        { y: -upperLen - foreLen * 0.07,           rx: elbowR * 0.96, rz: elbowR * 0.98, backBulge: elbowR * 0.08, weights: [[1, 0.35], [2, 0.65]] },
+        { y: -upperLen + upperLen * 0.07,          rx: elbowR * 0.98, rz: elbowR * 1.00, backBulge: elbowR * 0.07, weights: [[1, 0.68], [2, 0.32]] },
+        { y: -upperLen * 0.54,                     rx: bicepsRx, rz: bicepsRz, frontBulge: bicepsRz * (0.10 + muscularity * 0.16), backBulge: bicepsRz * (0.08 + muscularity * 0.14), weights: [[1, 1.0]] },
+        { y: -upperLen * 0.25,                     rx: deltR * 0.96, rz: deltR * 1.04, frontBulge: deltR * 0.08 * muscularity, backBulge: deltR * 0.08 * muscularity, weights: [[0, 0.16], [1, 0.84]] },
+        { y: -deltR * 0.02,                        rx: deltR * 1.08, rz: deltR * 1.16, offsetX: -sign * deltR * 0.04, frontBulge: deltR * 0.06 * muscularity, backBulge: deltR * 0.08 * muscularity, weights: [[0, 0.36], [1, 0.64]] },
         { y:  deltR * 0.42,                        rx: deltR * 0.86, rz: deltR * 0.96, offsetX: -sign * deltR * 0.26, weights: [[0, 0.68], [1, 0.32]] },
         { y:  deltR * 0.68,                        rx: deltR * 0.36, rz: deltR * 0.44, offsetX: -sign * deltR * 0.54, weights: [[0, 0.90], [1, 0.10]] }
       ];
@@ -1389,7 +1399,7 @@ export class HumanoidBuilder {
     buildArm("Left");
     buildArm("Right");
 
-    // --- 6. SEAMLESS HIP-SWEPT LEGS (GLOBAL C2 SPLINE + PLANAR RINGS), PATELLA KNEECAPS & ARCHED FEET ---
+    // --- 6. SEAMLESS HIP-SWEPT LEGS (SMOOTH THIGH & CALF BELLIES) & ARCHED FEET ---
     const buildLeg = (side) => {
       const sign = side === "Left" ? 1 : -1;
       const footH = legH * 0.06;
@@ -1424,17 +1434,17 @@ export class HumanoidBuilder {
       const pelvisAnchorY = pelvisH * 0.28 - hipY;
 
       const legKeyRings = [
-        { x: 0, y: -thighLen - calfLen - footH * 0.34, z: 0, rx: ankleR * 0.92, rz: ankleR * 1.04, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen - footH * 0.06, z: 0, rx: ankleR * 1.02, rz: ankleR * 1.10, malleolusBulge: ankleR * 0.12, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen * 0.88,        z: -ankleR * 0.04, rx: ankleR * 0.88, rz: ankleR * 0.96, backBulge: ankleR * 0.12, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen * 0.62,        z: -ankleR * 0.02, rx: calfMaxR * 0.76, rz: calfMaxR * 0.82, backBulge: calfMaxR * 0.20, weights: [[2, 1.0]] },
-        { x: 0, y: -thighLen - calfLen * 0.30,        z: 0, rx: calfMaxR * 0.95, rz: calfMaxR * 1.02, backBulge: calfMaxR * 0.28, weights: [[2, 0.94], [1, 0.06]] },
-        { x: 0, y: -thighLen - calfLen * 0.12,        z: kneeR * 0.03, rx: kneeR * 0.95, rz: kneeR * 0.97, frontBulge: kneeR * 0.07, patellaBulge: kneeR * 0.07, grooveBack: kneeR * 0.07, weights: [[1, 0.24], [2, 0.76]] },
-        { x: 0, y: -thighLen,                         z: kneeR * 0.06, rx: kneeR * 0.98, rz: kneeR * 1.00, frontBulge: kneeR * 0.09, patellaBulge: kneeR * 0.12, grooveBack: kneeR * 0.10, weights: [[1, 0.50], [2, 0.50]] },
-        { x: 0, y: -thighLen + thighLen * 0.12,       z: kneeR * 0.03, rx: kneeR * 1.00, rz: kneeR * 1.02, frontBulge: kneeR * 0.08, patellaBulge: kneeR * 0.06, grooveBack: kneeR * 0.07, weights: [[1, 0.76], [2, 0.24]] },
-        { x: 0, y: -thighLen * 0.54,                  z: 0, rx: thighTopR * 0.88, rz: thighTopR * 0.96, frontBulge: thighTopR * (0.14 + muscularity * 0.12), backBulge: thighTopR * 0.08, weights: [[1, 0.96], [2, 0.04]] },
-        { x: sign * thighTopR * 0.04, y: -thighLen * 0.18, z: 0, rx: thighTopR * 1.02, rz: thighTopR * 1.08, backBulge: thighTopR * (0.16 + fem * 0.08), weights: [[0, 0.18], [1, 0.82]] },
-        { x: -sign * thighTopR * 0.04, y: 0.0,        z: 0, rx: thighTopR * 0.98, rz: thighTopR * 1.06, backBulge: thighTopR * (0.18 + fem * 0.10), weights: [[0, 0.48], [1, 0.52]] },
+        { x: 0, y: -thighLen - calfLen - footH * 0.34, z: 0, rx: ankleR * 0.94, rz: ankleR * 1.04, backBulge: ankleR * 0.04, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen - footH * 0.06, z: 0, rx: ankleR * 1.00, rz: ankleR * 1.08, malleolusBulge: ankleR * 0.10, backBulge: ankleR * 0.06, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen * 0.84,        z: -ankleR * 0.02, rx: THREE.MathUtils.lerp(ankleR * 0.94, calfMaxR * 0.84, 0.24), rz: THREE.MathUtils.lerp(ankleR * 1.02, calfMaxR * 0.90, 0.24), backBulge: calfMaxR * 0.08, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen * 0.58,        z: -ankleR * 0.01, rx: calfMaxR * 0.84, rz: calfMaxR * 0.90, backBulge: calfMaxR * 0.15, weights: [[2, 1.0]] },
+        { x: 0, y: -thighLen - calfLen * 0.32,        z: 0, rx: calfMaxR * 0.96, rz: calfMaxR * 1.02, backBulge: calfMaxR * 0.18, weights: [[2, 0.94], [1, 0.06]] },
+        { x: 0, y: -thighLen - calfLen * 0.12,        z: kneeR * 0.02, rx: kneeR * 0.96, rz: kneeR * 0.98, frontBulge: kneeR * 0.06, patellaBulge: kneeR * 0.06, backBulge: kneeR * 0.06, grooveBack: kneeR * 0.05, weights: [[1, 0.24], [2, 0.76]] },
+        { x: 0, y: -thighLen,                         z: kneeR * 0.04, rx: kneeR * 0.98, rz: kneeR * 1.00, frontBulge: kneeR * 0.07, patellaBulge: kneeR * 0.10, grooveBack: kneeR * 0.07, weights: [[1, 0.50], [2, 0.50]] },
+        { x: 0, y: -thighLen + thighLen * 0.16,       z: kneeR * 0.02, rx: THREE.MathUtils.lerp(kneeR * 1.00, thighTopR * 0.92, 0.28), rz: THREE.MathUtils.lerp(kneeR * 1.02, thighTopR * 0.98, 0.28), frontBulge: thighTopR * (0.05 + muscularity * 0.04), backBulge: thighTopR * 0.03, weights: [[1, 0.78], [2, 0.22]] },
+        { x: 0, y: -thighLen * 0.54,                  z: 0, rx: thighTopR * 0.92, rz: thighTopR * 0.98, frontBulge: thighTopR * (0.08 + muscularity * 0.07), backBulge: thighTopR * 0.07, weights: [[1, 0.96], [2, 0.04]] },
+        { x: sign * thighTopR * 0.03, y: -thighLen * 0.22, z: 0, rx: thighTopR * 1.01, rz: thighTopR * 1.06, frontBulge: thighTopR * (0.05 + muscularity * 0.04), backBulge: thighTopR * (0.14 + fem * 0.07), weights: [[0, 0.18], [1, 0.82]] },
+        { x: -sign * thighTopR * 0.04, y: 0.0,        z: 0, rx: thighTopR * 0.98, rz: thighTopR * 1.05, backBulge: thighTopR * (0.17 + fem * 0.09), weights: [[0, 0.48], [1, 0.52]] },
         { x: pelvisAnchorX, y: pelvisAnchorY,         z: 0, rx: thighTopR * 0.72, rz: hipRz * 0.84, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
