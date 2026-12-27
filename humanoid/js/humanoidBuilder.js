@@ -82,7 +82,7 @@ const CUBE_EDGES = [
 ];
 
 /**
- * Extracts a single watertight manifold triangle mesh from an SDF evaluator
+ * Extracts a single watertight, outward-wound (CCW) manifold triangle mesh from an SDF
  * using dual Surface Nets, Taubin anti-shrink smoothing, and exact SDF gradient normals.
  */
 function extractSurfaceNetsMesh(evalSDF, bounds, cellSize, taubinPasses = 4) {
@@ -115,7 +115,6 @@ function extractSurfaceNetsMesh(evalSDF, bounds, cellSize, taubinPasses = 4) {
     }
   }
 
-  // Map active voxel cell index -> vertex index
   const cellVertMap = new Int32Array(totalCorners);
   cellVertMap.fill(-1);
 
@@ -197,7 +196,7 @@ function extractSurfaceNetsMesh(evalSDF, bounds, cellSize, taubinPasses = 4) {
 
         const d0 = field[cIdx];
 
-        // X-axis edge crossing (connects 4 cells sharing edge along +X)
+        // X-axis edge crossing (outward normal +X when d0 < 0 and dX >= 0)
         const dX = field[cIdx + 1];
         if ((d0 < 0.0) !== (dX < 0.0)) {
           emitQuad(
@@ -205,11 +204,11 @@ function extractSurfaceNetsMesh(evalSDF, bounds, cellSize, taubinPasses = 4) {
             cellVertMap[cIdx - strideY],
             cellVertMap[cIdx - strideY - strideZ],
             cellVertMap[cIdx - strideZ],
-            d0 < 0.0
+            d0 >= 0.0
           );
         }
 
-        // Y-axis edge crossing (connects 4 cells sharing edge along +Y)
+        // Y-axis edge crossing (outward normal +Y when d0 < 0 and dY >= 0)
         const dY = field[cIdx + strideY];
         if ((d0 < 0.0) !== (dY < 0.0)) {
           emitQuad(
@@ -217,11 +216,11 @@ function extractSurfaceNetsMesh(evalSDF, bounds, cellSize, taubinPasses = 4) {
             cellVertMap[cIdx - strideZ],
             cellVertMap[cIdx - 1 - strideZ],
             cellVertMap[cIdx - 1],
-            d0 < 0.0
+            d0 >= 0.0
           );
         }
 
-        // Z-axis edge crossing (connects 4 cells sharing edge along +Z)
+        // Z-axis edge crossing (outward normal +Z when d0 < 0 and dZ >= 0)
         const dZ = field[cIdx + strideZ];
         if ((d0 < 0.0) !== (dZ < 0.0)) {
           emitQuad(
@@ -229,7 +228,7 @@ function extractSurfaceNetsMesh(evalSDF, bounds, cellSize, taubinPasses = 4) {
             cellVertMap[cIdx - 1],
             cellVertMap[cIdx - 1 - strideY],
             cellVertMap[cIdx - strideY],
-            d0 < 0.0
+            d0 >= 0.0
           );
         }
       }
@@ -617,16 +616,16 @@ export class HumanoidBuilder {
     const footLen = S * 0.172;
     const footW = ankleR * 1.68;
 
-    // --- 3. CONTINUOUS WATER-TIGHT ANATOMICAL SDF EVALUATOR ---
+    // --- 3. CONTINUOUS WATERTIGHT ANATOMICAL SDF EVALUATOR ---
     const kFascia = S * 0.022;
     const kJoint = S * 0.016;
     const kFine = S * 0.006;
 
     const evalBodySDF = (px, py, pz) => {
-      const ax = Math.abs(px); // Bilateral symmetry helper for paired structures
+      const ax = Math.abs(px);
       let d = 1e6;
 
-      // A. PELVIS, GLUTES & ABDOMINAL CORE (Spatial Culling: py <= yChestBase + chestH * 0.35)
+      // A. PELVIS, GLUTES & ABDOMINAL CORE
       if (py >= yHips - pelvisH * 0.7 && py <= yChestBase + chestH * 0.35) {
         const dPelvis = sdEllipsoid(px, py, pz, 0, yHips, 0, hipRx, pelvisH * 0.56, hipRz);
         const dGlutes = sdEllipsoid(
@@ -640,7 +639,6 @@ export class HumanoidBuilder {
           0, yChestBase + chestH * 0.18, 0,
           waistRx * 0.94, chestRx * 0.88
         );
-        // Flatten & sculpt anterior rectus abdominis / lumbar lordosis
         const dCoreFront = sdEllipsoid(
           px, py, pz,
           0, (yPelvisTop + yChestBase) * 0.5, waistRz * 0.22,
@@ -652,7 +650,6 @@ export class HumanoidBuilder {
 
       // B. THORAX, PECTORALS, LATS, CLAVICLES & MUSCULAR TRAPEZIUS YOKE
       if (py >= yChestBase - chestH * 0.2 && py <= yHeadBase + headH * 0.25) {
-        // Tapered ribcage (broad at axilla, narrowing cleanly toward 1st rib)
         const dRibsLow = sdEllipsoid(
           px, py, pz,
           0, yAxilla - chestH * 0.04, 0,
@@ -692,7 +689,7 @@ export class HumanoidBuilder {
         );
         dUpper = smin(dUpper, dClav, kJoint * 0.75);
 
-        // Paired Muscular Trapezius Wedges: sweep from mastoid/occiput down & out to acromion!
+        // Paired Muscular Trapezius Wedges: sweep from mastoid/occiput down & out to acromion
         const trapTopY = yNeckBase + neckH * (0.48 + trapScale * 0.32);
         const trapShoulderY = yClavicle + chestH * (0.04 + trapScale * 0.06);
         const trapThick = neckR * (0.42 + trapScale * 0.36);
@@ -726,21 +723,18 @@ export class HumanoidBuilder {
 
       // C. CANTILEVERED HEAD, MANDIBLE, FACIAL PLANES & ORBITAL SOCKETS
       if (py >= yHeadBase - headH * 0.12) {
-        // Cranial Vault
         const dCranium = sdEllipsoid(
           px, py, pz,
           0, yHeadBase + headH * 0.54, craniumCenterZ,
           headRx * 0.98, headH * 0.46, headRz
         );
 
-        // Zygomatic (cheekbone) & mid-face mass
         const dCheeks = sdEllipsoid(
           ax, py, pz,
           headRx * 0.52, yHeadBase + headH * 0.40, craniumCenterZ + headRz * 0.46,
           headRx * 0.42, headH * 0.16, headRz * 0.46
         );
 
-        // Cantilevered Mandible & Chin (separated cleanly in front of the throat!)
         const jawY = yHeadBase + headH * 0.13;
         const dMandible = sdRoundBox(
           px, py, pz,
@@ -757,7 +751,6 @@ export class HumanoidBuilder {
         let dHead = smin(dCranium, dCheeks, kJoint * 0.9);
         dHead = smin(dHead, smin(dMandible, dChinTip, kJoint * 0.75), kJoint * 0.95);
 
-        // Sculpted Nose bridge & tip
         const noseBaseZ = craniumCenterZ + headRz * 0.88;
         const dNose = sdTaperedCapsule(
           px, py, pz,
@@ -767,7 +760,6 @@ export class HumanoidBuilder {
         );
         dHead = smin(dHead, dNose, kFine * 1.1);
 
-        // Upper & Lower Lips
         const mouthY = yHeadBase + headH * mouthYRatio;
         const mouthZ = craniumCenterZ + headRz * 0.86;
         const lipW = headW * (0.14 + (1 - masc) * 0.02);
@@ -785,7 +777,6 @@ export class HumanoidBuilder {
         );
         dHead = smin(dHead, smin(dUpperLip, dLowerLip, kFine * 0.5), kFine * 0.8);
 
-        // Ears
         const dEar = sdEllipsoid(
           ax, py, pz,
           headRx * 0.96, yHeadBase + headH * earRatioClamped, craniumCenterZ - headRz * 0.04,
@@ -793,7 +784,6 @@ export class HumanoidBuilder {
         );
         dHead = smin(dHead, dEar, kFine * 0.9);
 
-        // Carve smooth orbital eye sockets so eyeballs & eyelids sit recessed in the skull
         const dSocket = sdEllipsoid(
           ax, py, pz,
           eyeHalfSep, eyeYPos, craniumCenterZ + headRz * 0.86,
@@ -811,7 +801,6 @@ export class HumanoidBuilder {
         const el = px >= 0 ? lElbow : rElbow;
         const wr = px >= 0 ? lWrist : rWrist;
 
-        // 3-Headed Deltoid cap originating flush on the acromion/clavicle & tapering to deltoid tuberosity
         const dDeltCap = sdEllipsoid(
           px, py, pz,
           sh.x + sign * deltR * 0.08, sh.y + deltR * 0.06, sh.z,
@@ -824,7 +813,6 @@ export class HumanoidBuilder {
           deltR * 1.02, bicepsR * 0.84
         );
 
-        // Biceps & Triceps upper arm shaft
         const dUpperArm = sdTaperedCapsule(
           px, py, pz,
           sh.x, sh.y - upperLen * 0.15, sh.z,
@@ -842,7 +830,6 @@ export class HumanoidBuilder {
           bicepsR * 0.82, upperLen * 0.26, bicepsR * (0.74 + muscularity * 0.18)
         );
 
-        // Forearm (proximal brachioradialis belly tapering to slim oval wrist)
         const dForearm = sdTaperedCapsule(
           px, py, pz,
           el.x, el.y, el.z,
@@ -856,7 +843,6 @@ export class HumanoidBuilder {
         dArm = smin(dArm, dTriceps, kJoint * 0.8);
         dArm = smin(dArm, dForearm, kJoint * 0.75);
 
-        // Sculpted Palm & 5 Individual Fingers
         if (py <= wr.y + wristR * 1.5) {
           const palmLen = handLen * 0.54;
           const dPalm = sdRoundBox(
@@ -887,7 +873,6 @@ export class HumanoidBuilder {
             dHand = smin(dHand, dFinger, kFine * 0.55);
           }
 
-          // Opposable Thumb
           const thumbLen = handLen * 0.40;
           const dThumb = sdTaperedCapsule(
             px, py, pz,
@@ -899,7 +884,6 @@ export class HumanoidBuilder {
           dArm = smin(dArm, dHand, kFine * 0.85);
         }
 
-        // Smooth fascia blend into upper chest, pectorals, lats & trapezius (zero seam!)
         d = smin(d, dArm, kFascia * 0.95);
       }
 
@@ -909,7 +893,6 @@ export class HumanoidBuilder {
         const kn = px >= 0 ? lKnee : rKnee;
         const an = px >= 0 ? lAnkle : rAnkle;
 
-        // Thigh (quadriceps & hamstrings)
         const dThigh = sdTaperedCapsule(
           px, py, pz,
           hp.x, hp.y + thighTopR * 0.25, hp.z,
@@ -922,14 +905,12 @@ export class HumanoidBuilder {
           thighTopR * 0.86, thighLen * 0.34, thighTopR * (0.82 + muscularity * 0.16)
         );
 
-        // Knee / Patella
         const dPatella = sdEllipsoid(
           px, py, pz,
           kn.x, kn.y, kn.z + kneeR * 0.22,
           kneeR * 0.82, kneeR * 0.85, kneeR * 0.88
         );
 
-        // Calf (gastrocnemius belly + Achilles taper to ankle)
         const dShin = sdTaperedCapsule(
           px, py, pz,
           kn.x, kn.y, kn.z,
@@ -946,7 +927,6 @@ export class HumanoidBuilder {
         dLeg = smin(dLeg, dPatella, kJoint * 0.85);
         dLeg = smin(dLeg, smin(dShin, dGastroc, kJoint * 0.95), kJoint * 0.85);
 
-        // Anatomical Foot with Heel, Arch & Forefoot
         if (py <= an.y + footH * 1.2) {
           const soleY = an.y - footH * 0.72;
           const dHeel = sdEllipsoid(
@@ -960,34 +940,30 @@ export class HumanoidBuilder {
             an.x, soleY + footH * 0.30, an.z + footLen * 0.56,
             footW * 0.44, footW * 0.52
           );
-          // Flat sole clipping plane so feet stand solidly on the ground
           const dFlatSole = soleY - py;
           const dFoot = smax(smin(dHeel, dMidFoot, kJoint * 0.75), dFlatSole, kFine * 0.6);
           dLeg = smin(dLeg, dFoot, kJoint * 0.75);
         }
 
-        // Smooth hip/glute/groin fascia blend into pelvis
         d = smin(d, dLeg, kFascia * 1.05);
       }
 
       return d;
     };
 
-    // --- 4. EXTRACT WATER-TIGHT MANIFOLD BODY MESH ---
-    const maxSpanX = Math.max(chestRx + deltR * 2.4, hipRx * 1.4);
+    // --- 4. EXTRACT WATERTIGHT MANIFOLD BODY MESH ---
+    const maxSpanX = Math.max(chestRx + deltR * 2.5 + handLen * 0.25, hipRx * 1.4);
     const bodyBounds = new THREE.Box3(
       new THREE.Vector3(-maxSpanX - 0.04, -0.02, -Math.max(chestRz, hipRz) * 1.8 - 0.04),
-      new THREE.Vector3(maxSpanX + 0.04, yHeadBase + headH + 0.04, Math.max(chestRz, headRz + chinTipZ) * 1.5 + 0.04)
+      new THREE.Vector3(maxSpanX + 0.04, yHeadBase + headH + 0.04, Math.max(chestRz, chinTipZ + headRz * 0.4) * 1.5 + 0.04)
     );
 
-    // High-resolution voxel grid (preview mode uses coarser step for instant drag feedback)
     const cellSize = options.preview
       ? Math.max(0.011, S * 0.0085)
       : Math.max(0.0068, S * 0.0052);
     const bodyGeo = extractSurfaceNetsMesh(evalBodySDF, bodyBounds, cellSize, options.preview ? 2 : 4);
 
     // --- 5. VOLUMETRIC 13-BONE CAPSULE SKINNING WEIGHTS ---
-    // Bone segments in rest-pose world space for automatic smooth distance skinning
     const boneSegments = [
       { idx: 0, a: new THREE.Vector3(0, yHips - pelvisH * 0.4, 0), b: new THREE.Vector3(0, yPelvisTop, 0), r: hipRx },
       { idx: 1, a: new THREE.Vector3(0, yPelvisTop, 0), b: new THREE.Vector3(0, yChestBase, 0), r: waistRx },
@@ -1033,21 +1009,18 @@ export class HumanoidBuilder {
 
       for (let b = 0; b < boneSegments.length; b++) {
         const seg = boneSegments[b];
-        // Prevent cross-side bleeding between left & right limbs or limb-to-torso below shoulder/hip
         let penalty = 0;
         if ((seg.idx === 5 || seg.idx === 6) && px < lShoulder.x - deltR * 0.85) penalty += S * 0.25;
         if ((seg.idx === 7 || seg.idx === 8) && px > rShoulder.x + deltR * 0.85) penalty += S * 0.25;
         if ((seg.idx === 9 || seg.idx === 10) && px < 0.005) penalty += S * 0.35;
         if ((seg.idx === 11 || seg.idx === 12) && px > -0.005) penalty += S * 0.35;
-        // Keep torso/chest from grabbing mid-arm or mid-leg vertices
-        if (seg.idx <= 2 && Math.abs(px) > chestRx * 0.96 && py < yAxilla) penalty += S * 0.22;
+        if (seg.idx <= 2 && Math.abs(px) > chestRx * 0.82 && py < yAxilla) penalty += S * 0.24;
         if (seg.idx === 0 && py < yHips - pelvisH * 0.38) penalty += S * 0.18;
 
         const dSeg = distToSeg(px, py, pz, seg.a, seg.b) + penalty;
         scores[b] = Math.exp(-Math.pow(dSeg / falloff, 2.1));
       }
 
-      // Pick top 4 bone influences and normalize
       const topIdx = [0, 0, 0, 0];
       const topW = [0, 0, 0, 0];
       for (let k = 0; k < 4; k++) {
@@ -1079,8 +1052,9 @@ export class HumanoidBuilder {
       this._makeOutlinedSkinnedMesh(bodyGeo, skinMat, allBones, "UnifiedAnatomicalBodyMesh")
     );
 
-    // --- 6. FITTED SHORTS OVERLAY (EXTRACTED FROM PELVIS SDF SHELL) ---
-    const shortsThickness = S * 0.0055;
+    // --- 6. FITTED SHORTS OVERLAY (CLEAN CLEARANCE OVER PELVIS SDF) ---
+    const shortsCellSize = cellSize * 1.25;
+    const shortsThickness = Math.max(shortsCellSize * 1.15, S * 0.0065);
     const evalShortsSDF = (px, py, pz) => {
       if (py < yHips - pelvisH * 0.48 || py > yPelvisTop + abdomenH * 0.06) return 1.0;
       const dBody = evalBodySDF(px, py, pz);
@@ -1094,7 +1068,7 @@ export class HumanoidBuilder {
       new THREE.Vector3(-hipRx * 1.35, yHips - pelvisH * 0.52, -hipRz * 1.7),
       new THREE.Vector3(hipRx * 1.35, yPelvisTop + abdomenH * 0.10, hipRz * 1.4)
     );
-    const shortsGeo = extractSurfaceNetsMesh(evalShortsSDF, shortsBounds, cellSize * 1.25, 2);
+    const shortsGeo = extractSurfaceNetsMesh(evalShortsSDF, shortsBounds, shortsCellSize, 2);
     const sPos = shortsGeo.attributes.position;
     const sIdx = new Uint16Array(sPos.count * 4);
     const sWts = new Float32Array(sPos.count * 4);
@@ -1112,13 +1086,23 @@ export class HumanoidBuilder {
       this._makeOutlinedSkinnedMesh(shortsGeo, outfitMat, allBones, "PelvisShortsMesh")
     );
 
-    // --- 7. EYEBALLS, IRISES, EYELIDS & BROWS SEATED IN ORBITAL SOCKETS ---
+    // --- 7. EYEBALLS, IRISES, EYELIDS & BROWS SEATED DYNAMICALLY IN ORBITAL SOCKETS ---
     const scleraMat = this.pipeline.createSurfaceMaterial("#f5f7fa", "eye");
     const irisMat = this.pipeline.createSurfaceMaterial("#1b222c", "eye");
     const browMat = this.pipeline.createSurfaceMaterial("#241c18", "hair");
 
+    // Ray-march forward from cranium center along the eye axis to locate exact socket back wall
+    let socketSurfaceZ = craniumCenterZ + headRz * 0.80;
+    for (let step = 0; step < 32; step++) {
+      const testZ = craniumCenterZ + headRz * 0.45 + (step / 31) * headRz * 0.70;
+      if (evalBodySDF(eyeHalfSep, eyeYPos, testZ) >= 0.0) {
+        socketSurfaceZ = testZ;
+        break;
+      }
+    }
+
     const eyeLocalY = headH * eyeYRatioClamped;
-    const eyeLocalZ = (craniumCenterZ - neckTopZ) + headRz * 0.84;
+    const eyeLocalZ = (socketSurfaceZ - neckTopZ) + eyeWidth * 0.04;
 
     for (const side of ["Left", "Right"]) {
       const sign = side === "Left" ? 1 : -1;
