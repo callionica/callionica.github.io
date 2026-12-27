@@ -32,7 +32,7 @@ export class RendererPipeline {
     this.controls.update();
 
     this.gradientMap = this._createToonGradient();
-    this.outlineMaterial = this._createOutlineMaterial(0.011);
+    this.outlineMaterial = this._createOutlineMaterial(0.0085);
     this.studioEnvMap = this._createStudioEnvMap();
 
     this._buildStage();
@@ -44,7 +44,6 @@ export class RendererPipeline {
     const envScene = new THREE.Scene();
     envScene.background = new THREE.Color(0x202530);
 
-    // Soft studio softboxes for natural PBR skin and eye highlights
     const addPanel = (color, intensity, pos, scale) => {
       const geo = new THREE.PlaneGeometry(1, 1);
       const mat = new THREE.MeshBasicMaterial({
@@ -100,7 +99,7 @@ export class RendererPipeline {
     return tex;
   }
 
-  _createOutlineMaterial(thickness = 0.011) {
+  _createOutlineMaterial(thickness = 0.0085) {
     const mat = new THREE.MeshBasicMaterial({
       color: 0x0d0f14,
       side: THREE.BackSide
@@ -125,10 +124,6 @@ export class RendererPipeline {
     });
   }
 
-  /**
-   * Creates either a Cartoon Toon material or a Realistic PBR material
-   * depending on the active renderer mode and surface type.
-   */
   createSurfaceMaterial(colorHexOrHsl, surfaceType = "default") {
     if (this.mode === "cartoon-outline") {
       return this.createToonMaterial(colorHexOrHsl);
