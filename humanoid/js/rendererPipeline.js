@@ -7,7 +7,6 @@ import * as THREE from "three";
 function createProceduralSkinMaps(size = 256) {
   const height = new Float32Array(size * size);
 
-  // Tileable periodic trigonometric + cellular micro-pore heightfield
   for (let y = 0; y < size; y++) {
     const v = (y / size) * Math.PI * 2;
     for (let x = 0; x < size; x++) {
@@ -22,9 +21,9 @@ function createProceduralSkinMaps(size = 256) {
       const poreB = Math.cos((u + v) * 11) * Math.sin((u - v) * 11);
       const poreC = Math.sin(u * 23 + 1.1) * Math.cos(v * 23 + 0.7) * 0.55;
 
-      // Dimple pores downward slightly more than ridges upward
       const rawPore = (poreA + poreB * 0.8 + poreC) / 2.35;
-      const porePit = rawPore < 0 ? -Math.pow(-rawPore, 1.35) * 1.15 : Math.pow(rawPore, 0.9) * 0.65;
+      const porePit =
+        rawPore < 0 ? -Math.pow(-rawPore, 1.35) * 1.15 : Math.pow(rawPore, 0.9) * 0.65;
 
       height[y * size + x] = langer1 * 0.28 + langer2 * 0.22 + porePit * 0.75;
     }
@@ -58,7 +57,7 @@ function createProceduralSkinMaps(size = 256) {
       normalData[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
       normalData[idx + 3] = 255;
 
-      // Roughness variation: pores are slightly rougher (~0.64), ridges slightly smoother (~0.48)
+      // Pores are slightly rougher (~0.64), dermal ridges slightly smoother (~0.48)
       const hVal = THREE.MathUtils.clamp(height[y * size + x] * 0.5 + 0.5, 0, 1);
       const roughByte = Math.round(THREE.MathUtils.lerp(168, 122, hVal));
       roughData[idx] = roughByte;
@@ -92,20 +91,36 @@ function createProceduralSkinMaps(size = 256) {
 }
 
 export class RendererPipeline {
-  constructor(canvas) {
-    this.canvas = canvas;
+  constructor(containerOrCanvas) {
+    const isCanvas =
+      typeof HTMLCanvasElement !== "undefined" &&
+      containerOrCanvas instanceof HTMLCanvasElement;
+
+    this.container = isCanvas ? containerOrCanvas.parentElement : containerOrCanvas;
     this.mode = "cartoon-outline";
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x131722);
 
     this.renderer = new THREE.WebGLRenderer({
-      canvas,
+      ...(isCanvas ? { canvas: containerOrCanvas } : {}),
       antialias: true,
       powerPreference: "high-performance"
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
+    this.domElement = this.renderer.domElement;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    const w = (containerOrCanvas && containerOrCanvas.clientWidth) || window.innerWidth;
+    const h = (containerOrCanvas && containerOrCanvas.clientHeight) || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+
+    if (!isCanvas && containerOrCanvas && typeof containerOrCanvas.appendChild === "function") {
+      this.renderer.domElement.style.width = "100%";
+      this.renderer.domElement.style.height = "100%";
+      this.renderer.domElement.style.display = "block";
+      containerOrCanvas.appendChild(this.renderer.domElement);
+    }
+
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -194,6 +209,10 @@ export class RendererPipeline {
     this.mode = mode;
   }
 
+  setRenderMode(mode) {
+    this.setMode(mode);
+  }
+
   hasOutlines() {
     return this.mode === "cartoon-outline";
   }
@@ -209,11 +228,10 @@ export class RendererPipeline {
     const baseColor = new THREE.Color(colorHexOrHsl);
 
     if (surfaceType === "skin") {
-      // Warm subsurface-inspired sheen color shifted slightly toward hemoglobin red-amber
       const sheenColor = baseColor.clone().offsetHSL(-0.025, 0.14, 0.06);
       return new THREE.MeshPhysicalMaterial({
         color: baseColor,
-        roughness: 0.92, // Multiplied by roughnessMap (0.48 - 0.65)
+        roughness: 0.92,
         roughnessMap: this.skinMaps.roughnessMap,
         normalMap: this.skinMaps.normalMap,
         normalScale: new THREE.Vector2(0.28, 0.28),
@@ -287,11 +305,19 @@ export class RendererPipeline {
   }
 
   resize(width, height) {
-    if (!width || !height) return;
-    this.renderer.setSize(width, height, false);
+    const w = width || (this.container && this.container.clientWidth) || window.innerWidth;
+    const h = height || (this.container && this.container.clientHeight) || window.innerHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
   }
 
-  render(camera) {
-    this.renderer.render(this.scene, camera);
+  render(cameraOrScene, maybeCamera) {
+    if (maybeCamera) {
+      this.renderer.render(cameraOrScene, maybeCamera);
+    } else if (cameraOrScene) {
+      this.renderer.render(this.scene, cameraOrScene);
+    }
   }
 }
+
+export { RendererPipeline as RenderPipeline };
