@@ -2,10 +2,18 @@ import * as THREE from "three";
 
 /**
  * Smoothly subdivides anatomical key-rings vertically using Catmull-Rom splines
- * so silhouettes and muscle transitions have high vertical resolution.
+ * while guaranteeing monotonically increasing Y so rings never fold over themselves.
  */
 function subdivideRings(keyRings, totalSteps) {
   if (keyRings.length <= 2 || totalSteps <= keyRings.length) return keyRings;
+
+  // Ensure input keyRings are strictly monotonic in Y
+  const safeRings = keyRings.map((r) => ({ ...r }));
+  for (let i = 1; i < safeRings.length; i++) {
+    if (safeRings[i].y <= safeRings[i - 1].y + 1e-4) {
+      safeRings[i].y = safeRings[i - 1].y + 1e-4;
+    }
+  }
 
   const keys = [
     "y", "rx", "rz", "offsetX", "offsetZ",
@@ -17,7 +25,7 @@ function subdivideRings(keyRings, totalSteps) {
   const curves = {};
   for (const k of keys) {
     if (k === "weights") continue;
-    curves[k] = keyRings.map((r) => r[k] ?? 0);
+    curves[k] = safeRings.map((r) => r[k] ?? 0);
   }
 
   const sampleChannel = (vals, u) => {
@@ -48,11 +56,11 @@ function subdivideRings(keyRings, totalSteps) {
   };
 
   const sampleWeights = (u) => {
-    const scaled = u * (keyRings.length - 1);
-    const i1 = Math.min(keyRings.length - 2, Math.floor(scaled));
+    const scaled = u * (safeRings.length - 1);
+    const i1 = Math.min(safeRings.length - 2, Math.floor(scaled));
     const f = scaled - i1;
-    const wA = keyRings[i1].weights || [[0, 1]];
-    const wB = keyRings[i1 + 1].weights || wA;
+    const wA = safeRings[i1].weights || [[0, 1]];
+    const wB = safeRings[i1 + 1].weights || wA;
 
     const merged = new Map();
     for (const [bIdx, w] of wA) {
@@ -82,8 +90,11 @@ function subdivideRings(keyRings, totalSteps) {
         ring[k] = sampleChannel(curves[k], u);
       }
     }
-    if (s === 0) ring.y = keyRings[0].y;
-    if (s === totalSteps) ring.y = keyRings[keyRings.length - 1].y;
+    if (s === 0) ring.y = safeRings[0].y;
+    if (s === totalSteps) ring.y = safeRings[safeRings.length - 1].y;
+    if (s > 0 && ring.y <= out[s - 1].y + 1e-5) {
+      ring.y = out[s - 1].y + 1e-5;
+    }
     out.push(ring);
   }
   return out;
@@ -227,6 +238,7 @@ export class HumanoidBuilder {
     this.root.add(this.proxyGroup);
 
     this.joints = {};
+    this.skinnedMeshes = [];
     this.proxyMode = "humanoid";
     this.currentParams = null;
     this.currentPose = null;
@@ -257,12 +269,15 @@ export class HumanoidBuilder {
     const main = new THREE.SkinnedMesh(geometry, material);
     main.castShadow = true;
     main.receiveShadow = true;
+    main.frustumCulled = false;
     main.bind(skeleton);
     group.add(main);
+    this.skinnedMeshes.push(main);
 
     if (this.pipeline.hasOutlines()) {
       const outline = new THREE.SkinnedMesh(geometry, this.pipeline.outlineMaterial);
       outline.name = name + "_Outline";
+      outline.frustumCulled = false;
       outline.bind(skeleton);
       group.add(outline);
     }
@@ -275,7 +290,9 @@ export class HumanoidBuilder {
     this.currentPose = pose;
 
     this.humanoidGroup.clear();
+    this.humanoidGroup.position.set(0, 0, 0);
     this.joints = {};
+    this.skinnedMeshes = [];
 
     const {
       shoulderHeight, scale, headRatio, neckRatio, neckWidthRatio, legRatio, armRatio,
@@ -299,7 +316,7 @@ export class HumanoidBuilder {
     const masc = sex;
     const fem = 1 - masc;
 
-    // --- 1. SKELETON BONE HIERARCHY ---
+    // --- 1. SKELETON BONE HIERARCHY (BUILT IN REST POSE FIRST) ---
     const pelvisH = torsoH * 0.28;
     const abdomenH = torsoH * 0.36;
     const chestH = torsoH * 0.52;
@@ -312,7 +329,6 @@ export class HumanoidBuilder {
     const chestRz = S * 0.083 * (0.90 + bulk * 0.18);
     const neckR = chestRx * (neckWidthRatio ?? 0.28);
 
-    // Cervical spine Z alignment (shared consistently between bones and lofted rings)
     const neckBaseZ = -chestRz * 0.025;
     const neckForwardLean = neckR * 0.06;
 
@@ -340,14 +356,16 @@ export class HumanoidBuilder {
     chestBone.add(neckBone);
     this.joints.Neck = neckBone;
 
-    // Head attaches inside the top of the neck column so cranium sits squarely over the spine
     const headBone = new THREE.Bone();
     headBone.name = "Head";
     headBone.position.set(0, neckH * 0.88, neckForwardLean);
     neckBone.add(headBone);
     this.joints.Head = headBone;
 
-    // --- 2. CONTINUOUS HIGH-RES SKINNED TORSO (PELVIS + ABDOMEN + CHEST + NECK) ---
+    // Update world matrices in rest pose BEFORE binding any SkinnedMesh
+    this.humanoidGroup.updateMatrixWorld(true);
+
+    // --- 2. CONTINUOUS HIGH-RES SKINNED TORSO (ATTACHED TO HIPS BONE) ---
     const torsoSkeleton = new THREE.Skeleton([hipsBone, spineBone, chestBone, neckBone]);
 
     const yPelvisTop = pelvisH * 0.42;
@@ -438,9 +456,8 @@ export class HumanoidBuilder {
         grooveFront: chestRz * 0.05,
         weights: [[2, 0.94], [3, 0.06]]
       },
-      // Trapezius / Clavicle taper into Neck (aligned directly with neckBaseZ)
       {
-        y: yNeckBase - neckH * 0.08,
+        y: Math.max(yChestBase + chestH * 0.86, yNeckBase - neckH * 0.06),
         rx: Math.max(chestRx * 0.42, neckR * 1.38),
         rz: Math.max(chestRz * 0.48, neckR * 1.26),
         offsetZ: neckBaseZ,
@@ -464,7 +481,7 @@ export class HumanoidBuilder {
 
     const torsoRings = subdivideRings(torsoKeyRings, 96);
     const torsoGeo = createLoftedGeometry(torsoRings, 48, true);
-    this.humanoidGroup.add(
+    hipsBone.add(
       this._makeOutlinedSkinnedMesh(torsoGeo, skinMat, torsoSkeleton, "TorsoSkinnedMesh")
     );
 
@@ -475,7 +492,7 @@ export class HumanoidBuilder {
       { y: yPelvisTop + abdomenH * 0.04, rx: hipRx * 0.905, rz: hipRz * 0.925, frontBulge: hipRz * 0.06, weights: [[0, 0.5], [1, 0.5]] }
     ];
     const shortsGeo = createLoftedGeometry(subdivideRings(shortsKeyRings, 28), 48, true);
-    this.humanoidGroup.add(
+    hipsBone.add(
       this._makeOutlinedSkinnedMesh(shortsGeo, outfitMat, torsoSkeleton, "PelvisShortsMesh")
     );
 
@@ -491,15 +508,14 @@ export class HumanoidBuilder {
     const eyeHeight = eyeWidth * (0.56 + (1 - masc) * 0.08);
     const socketDepth = headRz * 0.075;
 
-    // Cranium centers around offsetZ = 0 (directly over the neck), while jaw/chin extends forward (+Z)
     const baseHeadKeyRings = [
-      { y: 0.0,           rx: headRx * 0.30 * jawTaper, rz: headRz * 0.34, offsetZ: headRz * 0.34, frontBulge: headRz * 0.12 }, // Chin tip (+Z)
-      { y: headH * 0.09,  rx: headRx * 0.56 * jawTaper, rz: headRz * 0.62, offsetZ: headRz * 0.22, frontBulge: headRz * 0.11 }, // Lower jaw / submental under-chin
-      { y: headH * 0.20,  rx: headRx * 0.78 * jawTaper, rz: headRz * 0.82, offsetZ: headRz * 0.11, frontBulge: headRz * 0.10 }, // Jaw angle & occiput base
-      { y: headH * 0.34,  rx: headRx * 0.90,            rz: headRz * 0.94, offsetZ: headRz * 0.03, frontBulge: headRz * 0.09 }, // Cheekbones & mid-cranium
-      { y: headH * 0.54,  rx: headRx * 0.98,            rz: headRz * 1.00, offsetZ: 0.0,           frontBulge: headRz * 0.08 }, // Brow & full cranium
-      { y: headH * 0.74,  rx: headRx * 0.96,            rz: headRz * 0.99, offsetZ: -headRz * 0.02 },                            // Upper cranium
-      { y: headH * 0.91,  rx: headRx * 0.72,            rz: headRz * 0.76, offsetZ: -headRz * 0.02 },                            // Crown
+      { y: 0.0,           rx: headRx * 0.30 * jawTaper, rz: headRz * 0.34, offsetZ: headRz * 0.34, frontBulge: headRz * 0.12 },
+      { y: headH * 0.09,  rx: headRx * 0.56 * jawTaper, rz: headRz * 0.62, offsetZ: headRz * 0.22, frontBulge: headRz * 0.11 },
+      { y: headH * 0.20,  rx: headRx * 0.78 * jawTaper, rz: headRz * 0.82, offsetZ: headRz * 0.11, frontBulge: headRz * 0.10 },
+      { y: headH * 0.34,  rx: headRx * 0.90,            rz: headRz * 0.94, offsetZ: headRz * 0.03, frontBulge: headRz * 0.09 },
+      { y: headH * 0.54,  rx: headRx * 0.98,            rz: headRz * 1.00, offsetZ: 0.0,           frontBulge: headRz * 0.08 },
+      { y: headH * 0.74,  rx: headRx * 0.96,            rz: headRz * 0.99, offsetZ: -headRz * 0.02 },
+      { y: headH * 0.91,  rx: headRx * 0.72,            rz: headRz * 0.76, offsetZ: -headRz * 0.02 },
       { y: headH * 1.00,  rx: headRx * 0.14,            rz: headRz * 0.14, offsetZ: -headRz * 0.02 }
     ];
 
@@ -553,7 +569,7 @@ export class HumanoidBuilder {
         eyeSample.offsetZ +
         sinT * eyeSample.rz +
         Math.pow(sinT, 1.55) * eyeSample.frontBulge -
-        socketDepth * 0.55;
+        socketDepth * 0.52;
       const yawAngle = Math.atan2(ex, Math.max(1e-4, eyeSample.rz));
 
       const eyeGroup = new THREE.Group();
@@ -573,15 +589,16 @@ export class HumanoidBuilder {
       irisMesh.name = `${side}IrisMesh`;
       eyeGroup.add(irisMesh);
 
-      const upperLidGeo = new THREE.TorusGeometry(eyeWidth * 0.46, eyeHeight * 0.11, 10, 22, Math.PI);
-      upperLidGeo.scale(1.0, eyeHeight / Math.max(1e-4, eyeWidth), 0.75);
-      upperLidGeo.translate(0, eyeHeight * 0.04, eyeWidth * 0.12);
+      // Upper eyelid positioned proud of the sclera front surface
+      const upperLidGeo = new THREE.TorusGeometry(eyeWidth * 0.47, eyeHeight * 0.095, 10, 22, Math.PI);
+      upperLidGeo.scale(1.0, eyeHeight / Math.max(1e-4, eyeWidth), 0.65);
+      upperLidGeo.translate(0, eyeHeight * 0.05, eyeWidth * 0.21);
       eyeGroup.add(this._makeOutlinedMesh(upperLidGeo, skinMat, `${side}UpperLidMesh`));
 
       const browGeo = new THREE.CapsuleGeometry(eyeHeight * 0.13, eyeWidth * 0.88, 6, 12);
       browGeo.rotateZ(Math.PI / 2 - sign * 0.07);
       browGeo.scale(1.0, 0.85, 0.55);
-      browGeo.translate(0, eyeHeight * 0.76, eyeWidth * 0.24);
+      browGeo.translate(0, eyeHeight * 0.78, eyeWidth * 0.26);
       eyeGroup.add(this._makeOutlinedMesh(browGeo, browMat, `${side}BrowMesh`));
     }
 
@@ -662,6 +679,8 @@ export class HumanoidBuilder {
       forearmBone.position.set(0, -upperLen, 0);
       upperArmBone.add(forearmBone);
       this.joints[`${side}Forearm`] = forearmBone;
+
+      this.humanoidGroup.updateMatrixWorld(true);
 
       const armSkeleton = new THREE.Skeleton([upperArmBone, forearmBone]);
       const armKeyRings = [
@@ -767,6 +786,8 @@ export class HumanoidBuilder {
       thighBone.add(calfBone);
       this.joints[`${side}Calf`] = calfBone;
 
+      this.humanoidGroup.updateMatrixWorld(true);
+
       const legSkeleton = new THREE.Skeleton([thighBone, calfBone]);
       const legKeyRings = [
         { y: -thighLen - calfLen - footH * 0.2, rx: ankleR * 0.96, rz: ankleR * 1.12, weights: [[1, 1.0]] },
@@ -785,17 +806,18 @@ export class HumanoidBuilder {
         this._makeOutlinedSkinnedMesh(legGeo, skinMat, legSkeleton, `${side}LegSkinnedMesh`)
       );
 
+      // Anatomically tapered foot with flat sole (after rotateX(+PI/2), +Z maps to -Y)
       const footLen = S * 0.173;
       const footW = ankleR * 1.65;
       const footKeyRings = [
-        { y: -footLen * 0.26, rx: footW * 0.68, rz: footH * 0.82, offsetZ: -footH * 0.12 },
-        { y: footLen * 0.15,  rx: footW * 0.64, rz: footH * 0.65, offsetZ: -footH * 0.22 },
-        { y: footLen * 0.48,  rx: footW * 0.88, rz: footH * 0.56, offsetZ: -footH * 0.34 },
-        { y: footLen * 0.74,  rx: footW * 0.72, rz: footH * 0.38, offsetZ: -footH * 0.52 }
+        { y: -footLen * 0.26, rx: footW * 0.68, rz: footH * 0.82, offsetZ: footH * 0.10 },
+        { y: footLen * 0.15,  rx: footW * 0.64, rz: footH * 0.65, offsetZ: footH * 0.26 },
+        { y: footLen * 0.48,  rx: footW * 0.88, rz: footH * 0.56, offsetZ: footH * 0.36 },
+        { y: footLen * 0.74,  rx: footW * 0.72, rz: footH * 0.38, offsetZ: footH * 0.54 }
       ];
       const footGeo = createLoftedGeometry(subdivideRings(footKeyRings, 24), 28, false);
       footGeo.rotateX(Math.PI / 2);
-      footGeo.translate(0, -calfLen - footH * 0.25, 0);
+      footGeo.translate(0, -calfLen - footH * 0.08, 0);
       calfBone.add(this._makeOutlinedMesh(footGeo, skinMat, `${side}FootMesh`));
     };
 
@@ -804,6 +826,31 @@ export class HumanoidBuilder {
 
     if (pose) this.applyPose(pose);
     if (this.proxyMode !== "humanoid") this.setProxyMode(this.proxyMode);
+  }
+
+  _computePosedBounds() {
+    this.humanoidGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+
+    this.humanoidGroup.traverse((obj) => {
+      if (obj.isSkinnedMesh) {
+        const posAttr = obj.geometry.attributes.position;
+        // Sample every 6th vertex for fast, exact posed bounds
+        for (let i = 0; i < posAttr.count; i += 6) {
+          v.fromBufferAttribute(posAttr, i);
+          obj.applyBoneTransform(i, v);
+          v.applyMatrix4(obj.matrixWorld);
+          box.expandByPoint(v);
+        }
+      } else if (obj.isMesh && !obj.name.endsWith("_Outline")) {
+        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+        const meshBox = obj.geometry.boundingBox.clone().applyMatrix4(obj.matrixWorld);
+        box.union(meshBox);
+      }
+    });
+
+    return box;
   }
 
   applyPose(poseMap) {
@@ -821,8 +868,7 @@ export class HumanoidBuilder {
     }
 
     this.humanoidGroup.position.y = 0;
-    this.humanoidGroup.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(this.humanoidGroup);
+    const box = this._computePosedBounds();
     if (isFinite(box.min.y)) {
       this.humanoidGroup.position.y -= box.min.y;
     }
@@ -843,8 +889,7 @@ export class HumanoidBuilder {
     }
 
     this.humanoidGroup.visible = true;
-    this.humanoidGroup.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(this.humanoidGroup);
+    const box = this._computePosedBounds();
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     box.getSize(size);
