@@ -22,8 +22,9 @@ export const PARAM_SCHEMA = [
   { key: "mouthYRatio", label: "Mouth Vertical / Head Height", min: 0.05, max: 0.60, step: 0.01, default: 0.22, group: "head" },
 
   // Collapsible Hand Settings group
-  { key: "palmWidth", label: "Palm Width", min: 0.60, max: 1.50, step: 0.02, default: 1.04, group: "hand" },
-  { key: "fingerLength", label: "Finger Length", min: 0.60, max: 1.50, step: 0.02, default: 1.02, group: "hand" }
+  { key: "palmWidth", label: "Palm Width", min: 0.60, max: 2.20, step: 0.02, default: 1.04, group: "hand" },
+  { key: "palmHeight", label: "Palm Height", min: 0.60, max: 2.00, step: 0.02, default: 1.00, group: "hand" },
+  { key: "fingerLength", label: "Finger Length", min: 0.60, max: 2.20, step: 0.02, default: 1.02, group: "hand" }
 ];
 
 export const MODEL_PRESETS = {
@@ -47,6 +48,7 @@ export const MODEL_PRESETS = {
     earYRatio: 0.44,
     mouthYRatio: 0.22,
     palmWidth: 1.04,
+    palmHeight: 1.00,
     fingerLength: 1.02,
     skinColor: "#d99b78"
   },
@@ -70,6 +72,7 @@ export const MODEL_PRESETS = {
     earYRatio: 0.44,
     mouthYRatio: 0.22,
     palmWidth: 0.92,
+    palmHeight: 0.96,
     fingerLength: 0.98,
     skinColor: "#e6b093"
   },
@@ -92,7 +95,8 @@ export const MODEL_PRESETS = {
     eyeWidthRatio: 0.14,
     earYRatio: 0.46,
     mouthYRatio: 0.21,
-    palmWidth: 1.26,
+    palmWidth: 1.28,
+    palmHeight: 1.12,
     fingerLength: 1.08,
     skinColor: "#c47d58"
   },
@@ -116,7 +120,8 @@ export const MODEL_PRESETS = {
     earYRatio: 0.38,
     mouthYRatio: 0.14,
     palmWidth: 0.84,
-    fingerLength: 1.36,
+    palmHeight: 1.06,
+    fingerLength: 1.45,
     skinColor: "#8fb888"
   }
 };
