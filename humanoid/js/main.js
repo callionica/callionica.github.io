@@ -423,13 +423,38 @@ document.getElementById("import-json-input").addEventListener("change", async (e
 });
 
 document.getElementById("export-glb-btn").addEventListener("click", () => {
-  const wasProxy = state.proxyMode !== "humanoid";
-  if (wasProxy) builder.setProxyMode("humanoid");
-  exportSceneGLB(
-    builder.humanoidGroup,
-    `humanoid-${state.presetName.toLowerCase().replace(/\s+/g, "-")}.glb`
+  const prevMode = pipeline.mode;
+  if (prevMode === "cartoon-outline" || prevMode === "wireframe") {
+    pipeline.setMode("realistic-pbr");
+  }
+
+  builder.build(state.params, state.pose, { exportMode: true });
+
+  const exporter = new GLTFExporter();
+  const target = state.proxyMode === "humanoid" ? builder.humanoidGroup : builder.proxyGroup;
+
+  exporter.parse(
+    target,
+    (gltf) => {
+      const blob = new Blob([gltf], { type: "model/gltf-binary" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safeName = state.presetName.toLowerCase().replace(/\s+/g, "_");
+      a.download = `${safeName}_${state.proxyMode}_blender.glb`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      pipeline.setMode(prevMode);
+      builder.build(state.params, state.pose);
+    },
+    (err) => {
+      console.error("GLB Export failed:", err);
+      pipeline.setMode(prevMode);
+      builder.build(state.params, state.pose);
+    },
+    { binary: true }
   );
-  if (wasProxy) builder.setProxyMode(state.proxyMode);
 });
 
 document.getElementById("export-blender-bundle-btn").addEventListener("click", () => {

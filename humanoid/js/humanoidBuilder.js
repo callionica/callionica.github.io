@@ -1,6 +1,40 @@
 import * as THREE from "three";
 
 /**
+ * Averages vertex normals across coincident 3D positions (such as UV seam vertices
+ * at u=0 and u=1) so lofted surfaces shade without a vertical seam crease.
+ */
+function weldSeamNormals(geo) {
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  if (!pos || !norm) return geo;
+
+  const map = new Map();
+  const keyFor = (i) =>
+    `${Math.round(pos.getX(i) * 1e5)}_${Math.round(pos.getY(i) * 1e5)}_${Math.round(pos.getZ(i) * 1e5)}`;
+
+  for (let i = 0; i < pos.count; i++) {
+    const k = keyFor(i);
+    let acc = map.get(k);
+    if (!acc) {
+      acc = [0, 0, 0];
+      map.set(k, acc);
+    }
+    acc[0] += norm.getX(i);
+    acc[1] += norm.getY(i);
+    acc[2] += norm.getZ(i);
+  }
+
+  for (let i = 0; i < pos.count; i++) {
+    const acc = map.get(keyFor(i));
+    const len = Math.hypot(acc[0], acc[1], acc[2]) || 1;
+    norm.setXYZ(i, acc[0] / len, acc[1] / len, acc[2] / len);
+  }
+  norm.needsUpdate = true;
+  return geo;
+}
+
+/**
  * Smoothly subdivides anatomical key-rings along a 3D centerline curve using Catmull-Rom
  * splines, supporting both vertical Y-lofts and curved 3D limb/hip/foot sweeps.
  */
@@ -43,7 +77,7 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
     const p2 = vals[i2];
     const p3 = vals[i3];
 
-    const t = 0.25;
+    const t = 0.22;
     const m1 = t * (p2 - p0);
     const m2 = t * (p3 - p1);
     const f2 = f * f;
@@ -112,8 +146,8 @@ function subdivideRings(keyRings, totalSteps, enforceMonotonicY = true) {
 }
 
 /**
- * Generates a high-resolution, outward-facing lofted BufferGeometry using torsion-free
- * Parallel-Transport frames along 3D limb curves and anatomical muscle relief.
+ * Generates an outward-facing lofted BufferGeometry using torsion-free
+ * Parallel-Transport frames along 3D limb curves and smooth anatomical muscle relief.
  */
 function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweepAlongCurve = false, customRefUp = null) {
   const positions = [];
@@ -205,7 +239,20 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
     const patellaBulge = r.patellaBulge || 0;
     const socketDepth = r.socketDepth || 0;
 
+    const rowStartIdx = positions.length / 3;
+
     for (let j = 0; j <= radialSegments; j++) {
+      if (j === radialSegments) {
+        positions.push(
+          positions[rowStartIdx * 3],
+          positions[rowStartIdx * 3 + 1],
+          positions[rowStartIdx * 3 + 2]
+        );
+        uvs.push(1, v);
+        if (skinned) pushWeights(r.weights);
+        continue;
+      }
+
       const u = j / radialSegments;
       const theta = u * Math.PI * 2;
       const cosT = Math.cos(theta);
@@ -215,7 +262,7 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
       let lz = sinT * r.rz;
 
       if (glenoidIndent !== 0) {
-        const latSeat = Math.pow(Math.abs(cosT), 2.8) * Math.exp(-(sinT * sinT) / 0.36);
+        const latSeat = Math.pow(Math.abs(cosT), 2.4) * Math.exp(-(sinT * sinT) / 0.45);
         lx -= Math.sign(cosT) * latSeat * glenoidIndent;
       }
 
@@ -225,63 +272,64 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
       }
 
       if (malleolusBulge !== 0) {
-        const sideKnob = Math.pow(Math.abs(cosT), 2.6) * Math.exp(-(sinT * sinT) / 0.35);
+        const sideKnob = Math.pow(Math.abs(cosT), 2.4) * Math.exp(-(sinT * sinT) / 0.42);
         lx += Math.sign(cosT) * sideKnob * malleolusBulge;
       }
 
-      if (sinT > 0.35 && patellaBulge !== 0) {
-        const capMask = Math.exp(-(cosT * cosT) / 0.16) * Math.pow(sinT, 2.0);
+      if (sinT > 0.25 && patellaBulge !== 0) {
+        const capMask = Math.exp(-(cosT * cosT) / 0.22) * Math.pow(sinT, 1.8);
         lz += capMask * patellaBulge;
       }
 
       if (sinT > 0 && frontBulge !== 0) {
-        lz += Math.pow(sinT, 1.55) * frontBulge;
+        lz += Math.pow(sinT, 1.5) * frontBulge;
       } else if (sinT < 0 && backBulge !== 0) {
-        lz -= Math.pow(-sinT, 1.55) * backBulge;
+        lz -= Math.pow(-sinT, 1.5) * backBulge;
       }
 
-      if (sinT > 0.1 && pecSpread !== 0) {
-        const pecLobe = Math.sin(Math.min(1, Math.abs(cosT) * 1.12) * Math.PI);
+      if (sinT > 0.05 && pecSpread !== 0) {
+        const pecLobe = Math.sin(Math.min(1, Math.abs(cosT) * 1.1) * Math.PI);
         lz += pecLobe * Math.pow(sinT, 1.25) * pecSpread;
       }
 
-      if (sinT < -0.15 && scapulaBulge !== 0) {
-        const scapWave = Math.sin(Math.min(1, Math.abs(cosT) * 1.18) * Math.PI);
-        lz -= Math.pow(scapWave, 1.25) * Math.pow(-sinT, 1.45) * scapulaBulge;
+      if (sinT < -0.1 && scapulaBulge !== 0) {
+        const scapWave = Math.sin(Math.min(1, Math.abs(cosT) * 1.15) * Math.PI);
+        lz -= Math.pow(scapWave, 1.2) * Math.pow(-sinT, 1.4) * scapulaBulge;
       }
 
-      if (sinT > 0.1 && jawSquare !== 0) {
-        const cornerMask = Math.pow(Math.abs(cosT), 1.4) * Math.pow(sinT, 1.2);
+      if (sinT > 0.05 && jawSquare !== 0) {
+        const cornerMask = Math.pow(Math.abs(cosT), 1.4) * Math.pow(sinT, 1.25);
         lx += Math.sign(cosT) * cornerMask * r.rx * jawSquare;
         lz += cornerMask * r.rz * jawSquare * 0.45;
       }
 
-      if (sinT > 0.25 && grooveFront !== 0) {
-        const centerFactor = Math.exp(-(cosT * cosT) / 0.048) * Math.pow(sinT, 1.8);
+      // Broadened Gaussian groove widths (0.11 instead of 0.048) to prevent sharp shading creases
+      if (sinT > 0.15 && grooveFront !== 0) {
+        const centerFactor = Math.exp(-(cosT * cosT) / 0.11) * Math.pow(sinT, 1.6);
         lz -= centerFactor * grooveFront;
       }
 
-      if (sinT < -0.25 && grooveBack !== 0) {
-        const centerFactor = Math.exp(-(cosT * cosT) / 0.05) * Math.pow(-sinT, 1.8);
+      if (sinT < -0.15 && grooveBack !== 0) {
+        const centerFactor = Math.exp(-(cosT * cosT) / 0.11) * Math.pow(-sinT, 1.6);
         lz += centerFactor * grooveBack;
       }
 
-      if (sinT > 0.35 && clavicleRidge !== 0) {
-        const latMask = Math.sin(Math.min(1, Math.abs(cosT) * 1.15) * Math.PI);
-        lz += latMask * Math.pow(sinT, 1.6) * clavicleRidge;
+      if (sinT > 0.25 && clavicleRidge !== 0) {
+        const latMask = Math.sin(Math.min(1, Math.abs(cosT) * 1.1) * Math.PI);
+        lz += latMask * Math.pow(sinT, 1.5) * clavicleRidge;
       }
 
       let px = C.x + N.x * lx + B.x * lz;
       let py = C.y + N.y * lx + B.y * lz;
       let pz = C.z + N.z * lx + B.z * lz;
 
-      if (sinT > 0.25 && socketDepth > 0 && r.socketX > 0 && r.socketRx > 0) {
+      if (sinT > 0.15 && socketDepth > 0 && r.socketX > 0 && r.socketRx > 0) {
         const dxL = (px - r.socketX) / r.socketRx;
         const dxR = (px + r.socketX) / r.socketRx;
         const dy = r.socketRy || 0;
         const d2L = dxL * dxL + dy * dy;
         const d2R = dxR * dxR + dy * dy;
-        const recess = Math.exp(-d2L * 2.2) + Math.exp(-d2R * 2.2);
+        const recess = Math.exp(-d2L * 1.9) + Math.exp(-d2R * 1.9);
         pz -= recess * socketDepth;
       }
 
@@ -331,12 +379,12 @@ function createLoftedGeometry(rings, radialSegments = 48, skinned = false, sweep
   }
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  return geo;
+  return weldSeamNormals(geo);
 }
 
 /**
  * Dikko Edge-Loop Head Generator:
- * Builds a high-density quad sphere projected onto anatomical facial edge loops:
+ * Builds a quad-topology head projected onto anatomical facial edge loops:
  * - Concentric orbital (raccoon-mask) loops around left & right eye sockets
  * - Concentric oral/muzzle loop around the mouth and nasolabial fold
  * - Zygomatic cheekbone & jawline edge-loop contour
@@ -346,10 +394,9 @@ function createDikkoLoopHeadGeometry({
   yHeadBase, headH, headRx, headRz,
   craniumCenterZ, chinTipZ, submentalCenterZ, submentalHalfZ,
   eyeYPos, eyeHalfSep, eyeWidth, eyeHeight, socketDepth,
-  mouthYPos, mouthW, jawScale, chinScale
+  mouthYPos, mouthW, jawScale, chinScale,
+  segU = 64, segV = 48
 }) {
-  const segU = 72;
-  const segV = 56;
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -361,7 +408,7 @@ function createDikkoLoopHeadGeometry({
 
   for (let iv = 0; iv <= segV; iv++) {
     const v = iv / segV;
-    const phi = v * Math.PI; // 0 = crown (+Y), PI = chin/submental (-Y)
+    const phi = v * Math.PI;
     const sinPhi = Math.sin(phi);
     const cosPhi = Math.cos(phi);
 
@@ -370,29 +417,28 @@ function createDikkoLoopHeadGeometry({
 
     let widthScale = 1.0;
     if (hNorm < 0.22) {
-      const t = hNorm / 0.22;
-      widthScale = THREE.MathUtils.lerp(0.36 * chinScale, 0.72 * jawScale, Math.pow(t, 0.75));
+      const t = THREE.MathUtils.smoothstep(hNorm, 0, 0.22);
+      widthScale = THREE.MathUtils.lerp(0.38 * chinScale, 0.72 * jawScale, t);
     } else if (hNorm < 0.45) {
-      const t = (hNorm - 0.22) / 0.23;
+      const t = THREE.MathUtils.smoothstep(hNorm, 0.22, 0.45);
       widthScale = THREE.MathUtils.lerp(0.72 * jawScale, 0.96, t);
     } else if (hNorm < 0.78) {
       widthScale = 0.96 + Math.sin(((hNorm - 0.45) / 0.33) * Math.PI) * 0.04;
     } else {
-      const t = (hNorm - 0.78) / 0.22;
-      widthScale = THREE.MathUtils.lerp(0.96, 0.20, t * t);
+      const t = THREE.MathUtils.smoothstep(hNorm, 0.78, 1.0);
+      widthScale = THREE.MathUtils.lerp(0.96, 0.18, t * t);
     }
 
-    const jawBlend = THREE.MathUtils.smoothstep(hNorm, 0.04, 0.44);
+    const jawBlend = THREE.MathUtils.smoothstep(hNorm, 0.02, 0.46);
     const centerZ = THREE.MathUtils.lerp(submentalCenterZ + submentalHalfZ * 0.08, craniumCenterZ, jawBlend);
     const depthZ = THREE.MathUtils.lerp(submentalHalfZ * 0.90, headRz, jawBlend);
 
-    const neckW = hNorm < 0.18 ? (1 - hNorm / 0.18) * 0.22 : 0.0;
+    const neckW = hNorm < 0.20 ? (1 - hNorm / 0.20) * 0.24 : 0.0;
     const headWgt = 1.0 - neckW;
 
     const rowStartIdx = positions.length / 3;
 
     for (let iu = 0; iu <= segU; iu++) {
-      // Weld final seam column directly to first column so there is zero gap
       if (iu === segU) {
         positions.push(
           positions[rowStartIdx * 3],
@@ -415,46 +461,41 @@ function createDikkoLoopHeadGeometry({
 
       const frontMask = Math.pow(Math.max(0, sinT), 1.35);
       if (frontMask > 0) {
-        // 1. Chin & mandibular border prominence
-        const chinDistY = (py - (yHeadBase + headH * 0.07)) / (headH * 0.09);
-        const chinDistX = px / Math.max(1e-4, headRx * 0.34 * chinScale);
-        const chinField = Math.exp(-(chinDistX * chinDistX + chinDistY * chinDistY) * 1.4);
-        pz += chinField * headRz * 0.14 * frontMask;
+        const chinDistY = (py - (yHeadBase + headH * 0.07)) / (headH * 0.10);
+        const chinDistX = px / Math.max(1e-4, headRx * 0.36 * chinScale);
+        const chinField = Math.exp(-(chinDistX * chinDistX + chinDistY * chinDistY) * 1.3);
+        pz += chinField * headRz * 0.13 * frontMask;
 
-        // 2. Concentric Oral / Muzzle Loop
-        const mouthDy = (py - mouthYPos) / Math.max(1e-4, headH * 0.075);
-        const mouthDx = px / Math.max(1e-4, mouthW * 0.72);
+        const mouthDy = (py - mouthYPos) / Math.max(1e-4, headH * 0.085);
+        const mouthDx = px / Math.max(1e-4, mouthW * 0.76);
         const muzzleR2 = mouthDx * mouthDx + mouthDy * mouthDy;
-        const muzzleLoop = Math.exp(-muzzleR2 * 1.35);
-        pz += muzzleLoop * headRz * 0.12 * frontMask;
+        const muzzleLoop = Math.exp(-muzzleR2 * 1.25);
+        pz += muzzleLoop * headRz * 0.11 * frontMask;
 
-        // 3. Concentric Orbital Loops (eye socket recesses + brow ridge)
-        const dyEye = (py - eyeYPos) / Math.max(1e-4, eyeHeight * 1.05);
-        const dxEyeL = (px - eyeHalfSep) / Math.max(1e-4, eyeWidth * 0.68);
-        const dxEyeR = (px + eyeHalfSep) / Math.max(1e-4, eyeWidth * 0.68);
+        const dyEye = (py - eyeYPos) / Math.max(1e-4, eyeHeight * 1.12);
+        const dxEyeL = (px - eyeHalfSep) / Math.max(1e-4, eyeWidth * 0.72);
+        const dxEyeR = (px + eyeHalfSep) / Math.max(1e-4, eyeWidth * 0.72);
         const d2L = dxEyeL * dxEyeL + dyEye * dyEye;
         const d2R = dxEyeR * dxEyeR + dyEye * dyEye;
 
-        const socketRecess = Math.exp(-d2L * 2.1) + Math.exp(-d2R * 2.1);
-        pz -= socketRecess * socketDepth * 1.15 * frontMask;
+        const socketRecess = Math.exp(-d2L * 1.9) + Math.exp(-d2R * 1.9);
+        pz -= socketRecess * socketDepth * 1.10 * frontMask;
 
-        const rimRingL = Math.exp(-Math.pow(Math.sqrt(d2L) - 1.15, 2) * 3.2);
-        const rimRingR = Math.exp(-Math.pow(Math.sqrt(d2R) - 1.15, 2) * 3.2);
-        const browBoost = dyEye > 0 ? 1.35 : 0.65;
-        pz += (rimRingL + rimRingR) * headRz * 0.042 * browBoost * frontMask;
+        const rimRingL = Math.exp(-Math.pow(Math.sqrt(d2L) - 1.15, 2) * 2.6);
+        const rimRingR = Math.exp(-Math.pow(Math.sqrt(d2R) - 1.15, 2) * 2.6);
+        const browBoost = dyEye > 0 ? 1.30 : 0.65;
+        pz += (rimRingL + rimRingR) * headRz * 0.036 * browBoost * frontMask;
 
-        // 4. Zygomatic Cheekbone Loop
-        const cheekDy = (py - (eyeYPos - headH * 0.10)) / (headH * 0.11);
-        const cheekDx = (Math.abs(px) - eyeHalfSep * 1.32) / Math.max(1e-4, headRx * 0.28);
-        const cheekField = Math.exp(-(cheekDx * cheekDx + cheekDy * cheekDy) * 1.6);
-        px += Math.sign(px) * cheekField * headRx * 0.055 * frontMask;
-        pz += cheekField * headRz * 0.048 * frontMask;
+        const cheekDy = (py - (eyeYPos - headH * 0.10)) / (headH * 0.12);
+        const cheekDx = (Math.abs(px) - eyeHalfSep * 1.32) / Math.max(1e-4, headRx * 0.32);
+        const cheekField = Math.exp(-(cheekDx * cheekDx + cheekDy * cheekDy) * 1.4);
+        px += Math.sign(px) * cheekField * headRx * 0.048 * frontMask;
+        pz += cheekField * headRz * 0.042 * frontMask;
 
-        // 5. Glabella & Nasal Bridge Root
-        const noseRootDy = (py - (eyeYPos - headH * 0.03)) / (headH * 0.08);
-        const noseRootDx = px / Math.max(1e-4, eyeHalfSep * 0.42);
-        const noseRootField = Math.exp(-(noseRootDx * noseRootDx + noseRootDy * noseRootDy) * 1.8);
-        pz += noseRootField * headRz * 0.055 * frontMask;
+        const noseRootDy = (py - (eyeYPos - headH * 0.03)) / (headH * 0.09);
+        const noseRootDx = px / Math.max(1e-4, eyeHalfSep * 0.46);
+        const noseRootField = Math.exp(-(noseRootDx * noseRootDx + noseRootDy * noseRootDy) * 1.6);
+        pz += noseRootField * headRz * 0.050 * frontMask;
       }
 
       const backMask = Math.pow(Math.max(0, -sinT), 1.4);
@@ -469,7 +510,6 @@ function createDikkoLoopHeadGeometry({
     }
   }
 
-  // Outward-facing counter-clockwise triangle winding
   const cols = segU + 1;
   for (let iv = 0; iv < segV; iv++) {
     for (let iu = 0; iu < segU; iu++) {
@@ -490,9 +530,8 @@ function createDikkoLoopHeadGeometry({
   geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeights, 4));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  return geo;
+  return weldSeamNormals(geo);
 }
-
 
 export class HumanoidBuilder {
   constructor(pipeline) {
@@ -567,9 +606,29 @@ export class HumanoidBuilder {
     }
     this.pendingBinds = [];
   }
-  build(params, pose) {
+  build(params, pose, options = {}) {
     this.currentParams = { ...params };
     this.currentPose = pose;
+
+    const exportMode = Boolean(options.exportMode);
+    const resScale = exportMode ? 0.38 : 1.0;
+
+    const torsoSteps = Math.max(32, Math.round(104 * resScale));
+    const torsoRadial = Math.max(24, Math.round(52 * resScale));
+    const shortsSteps = Math.max(12, Math.round(28 * resScale));
+    const shortsRadial = Math.max(20, Math.round(44 * resScale));
+    const headSteps = Math.max(24, Math.round(56 * resScale));
+    const headRadial = Math.max(24, Math.round(60 * resScale));
+    const dikkoU = Math.max(28, Math.round(64 * resScale));
+    const dikkoV = Math.max(20, Math.round(48 * resScale));
+    const armSteps = Math.max(32, Math.round(92 * resScale));
+    const armRadial = Math.max(18, Math.round(40 * resScale));
+    const legSteps = Math.max(30, Math.round(84 * resScale));
+    const legRadial = Math.max(18, Math.round(38 * resScale));
+    const footSteps = Math.max(14, Math.round(34 * resScale));
+    const footRadial = Math.max(14, Math.round(26 * resScale));
+    const fingerSteps = Math.max(8, Math.round(18 * resScale));
+    const fingerRadial = Math.max(10, Math.round(16 * resScale));
 
     this.humanoidGroup.clear();
     this.humanoidGroup.position.set(0, 0, 0);
@@ -622,14 +681,12 @@ export class HumanoidBuilder {
     const diaphragmRx = THREE.MathUtils.lerp(waistRx, chestRx * 0.84, 0.56);
     const diaphragmRz = THREE.MathUtils.lerp(waistRz, chestRz * 0.92, 0.56);
 
-    // Constrain lateral neck radius (neckRx) and sagittal depth (neckRz) to stay strictly inside upper chest envelope
     const rawNeckR = chestRx * (neckWidthRatio ?? 0.28);
     const maxNeckRx = chestRx * 0.54;
     const maxNeckRz = chestRz * 0.68;
     const neckRx = Math.min(rawNeckR, maxNeckRx);
     const neckRz = Math.min(rawNeckR * 0.94, maxNeckRz);
 
-    // Clamp forward cervical lean so the front and back of the neck never protrude past the chest wall
     const neckBaseZ = -chestRz * 0.10;
     const rawNeckTopZ = neckBaseZ + neckH * 0.20;
     const frontChestLimitZ = chestRz * 0.86;
@@ -678,7 +735,6 @@ export class HumanoidBuilder {
     const yClavicle = yChestBase + chestH * 0.80;
     const yHeadBase = yClavicle + neckH * 0.86;
 
-    // Muscularity-scaled pectoral, latissimus, and mid-thorax scapular relief
     const muscNorm = THREE.MathUtils.clamp((muscularity - 0.1) / 1.4, 0, 1);
     const pecBulge = fem * S * 0.028 * (0.85 + bulk * 0.18) + masc * S * 0.024 * muscNorm;
     const pecLateralSweep = chestRz * (0.04 + muscNorm * 0.16);
@@ -690,8 +746,14 @@ export class HumanoidBuilder {
     const headRz = headH * 0.43;
     const headW = headRx * 2;
 
-    // --- 2. UNIFIED TORSO + DIAGONAL SHOULDER-TO-NECK SLOPE + MID-THORAX SCAPULAE ---
-    const ySkullEntry = yHeadBase + headH * 0.24;
+    const craniumCenterZ = neckTopZ + headRz * 0.12;
+    const chinTipZ = neckTopZ + neckRz + headRz * 0.42;
+    const submentalCenterZ = (neckTopZ - neckRz * 0.85 + chinTipZ) * 0.5;
+    const submentalHalfZ = (chinTipZ - (neckTopZ - neckRz * 0.85)) * 0.5;
+
+    // --- 2. UNIFIED TORSO + DIAGONAL SHOULDER-TO-NECK SLOPE + DEEP SUB-CRANIAL ANCHOR ---
+    const ySkullEntry = yHeadBase + headH * 0.36;
+    const skullAnchorZ = THREE.MathUtils.lerp(neckTopZ, craniumCenterZ, 0.52);
     const yUpperChest = THREE.MathUtils.lerp(yAxilla, yClavicle, 0.52);
 
     const acromionRx = THREE.MathUtils.lerp(chestRx * 0.94, neckRx * (1.28 + muscNorm * 0.26), 0.58);
@@ -825,24 +887,34 @@ export class HumanoidBuilder {
         grooveBack: neckRz * 0.06,
         weights: [[2, 0.08], [3, 0.88], [4, 0.04]]
       },
+      // Upper neck at hyoid / under-chin level
       {
         y: yHeadBase,
         rx: neckRx * 0.96,
         rz: neckRz * 0.98,
         offsetZ: neckTopZ,
-        grooveBack: neckRz * 0.05,
+        grooveBack: neckRz * 0.04,
         weights: [[3, 0.72], [4, 0.28]]
       },
+      // Sub-cranial collar (keeps even the thinnest neck firmly anchored inside skull & jaw)
+      {
+        y: yHeadBase + headH * 0.16,
+        rx: Math.min(headRx * 0.72, Math.max(neckRx * 0.96, headRx * 0.44)),
+        rz: Math.min(headRz * 0.72, Math.max(neckRz * 0.98, headRz * 0.46)),
+        offsetZ: THREE.MathUtils.lerp(neckTopZ, skullAnchorZ, 0.55),
+        weights: [[3, 0.35], [4, 0.65]]
+      },
+      // Neck column terminates deep inside cranium center
       {
         y: ySkullEntry,
-        rx: Math.min(neckRx * 0.92, headRx * 0.68),
-        rz: Math.min(neckRz * 0.96, headRz * 0.62),
-        offsetZ: neckTopZ - headRz * 0.06,
-        weights: [[3, 0.25], [4, 0.75]]
+        rx: Math.min(headRx * 0.68, Math.max(neckRx * 0.88, headRx * 0.42)),
+        rz: Math.min(headRz * 0.68, Math.max(neckRz * 0.90, headRz * 0.44)),
+        offsetZ: skullAnchorZ,
+        weights: [[3, 0.12], [4, 0.88]]
       }
     ];
 
-    const torsoNeckGeo = createLoftedGeometry(subdivideRings(torsoNeckKeyRings, 112), 56, true);
+    const torsoNeckGeo = createLoftedGeometry(subdivideRings(torsoNeckKeyRings, torsoSteps), torsoRadial, true);
     hipsBone.add(
       this._makeOutlinedSkinnedMesh(torsoNeckGeo, skinMat, bodyBones, "TorsoNeckSkinnedMesh")
     );
@@ -853,7 +925,7 @@ export class HumanoidBuilder {
       { y: pelvisH * 0.15,  rx: hipRx * 1.045, rz: hipRz * 1.025, backBulge: hipRz * (0.29 + fem * 0.10), grooveBack: hipRz * 0.09, weights: [[0, 0.9], [1, 0.1]] },
       { y: yPelvisTop + abdomenH * 0.04, rx: hipRx * 0.905, rz: hipRz * 0.925, frontBulge: hipRz * 0.06, weights: [[0, 0.5], [1, 0.5]] }
     ];
-    const shortsGeo = createLoftedGeometry(subdivideRings(shortsKeyRings, 28), 48, true);
+    const shortsGeo = createLoftedGeometry(subdivideRings(shortsKeyRings, shortsSteps), shortsRadial, true);
     hipsBone.add(
       this._makeOutlinedSkinnedMesh(shortsGeo, outfitMat, bodyBones, "PelvisShortsMesh")
     );
@@ -865,12 +937,6 @@ export class HumanoidBuilder {
     const eyeWidth = headW * eyeWidthRatio;
     const eyeHeight = eyeWidth * (0.56 + (1 - masc) * 0.08);
     const socketDepth = headRz * 0.075;
-
-    const craniumCenterZ = neckTopZ + headRz * 0.12;
-    const chinTipZ = neckTopZ + neckRz + headRz * 0.42;
-
-    const submentalCenterZ = (neckTopZ - neckRz * 0.85 + chinTipZ) * 0.5;
-    const submentalHalfZ = (chinTipZ - (neckTopZ - neckRz * 0.85)) * 0.5;
 
     const mouthYPos = yHeadBase + headH * mouthYRatio;
     const mouthW = headW * (0.24 + (1 - masc) * 0.03);
@@ -944,7 +1010,7 @@ export class HumanoidBuilder {
       }
     ];
 
-    const headRings = subdivideRings(headKeyRings, 56).map((r) => {
+    const headRings = subdivideRings(headKeyRings, headSteps).map((r) => {
       const dyNorm = (r.y - eyeYPos) / Math.max(1e-4, eyeHeight * 0.95);
       return {
         ...r,
@@ -955,15 +1021,16 @@ export class HumanoidBuilder {
       };
     });
 
-    const headGeo =
-      headMethod === "dikko"
-        ? createDikkoLoopHeadGeometry({
-            yHeadBase, headH, headRx, headRz,
-            craniumCenterZ, chinTipZ, submentalCenterZ, submentalHalfZ,
-            eyeYPos, eyeHalfSep, eyeWidth, eyeHeight, socketDepth,
-            mouthYPos, mouthW, jawScale, chinScale
-          })
-        : createLoftedGeometry(headRings, 64, true);
+    const isDikko = headMethod === "dikko" || headMethod === "dikko-loops";
+    const headGeo = isDikko
+      ? createDikkoLoopHeadGeometry({
+          yHeadBase, headH, headRx, headRz,
+          craniumCenterZ, chinTipZ, submentalCenterZ, submentalHalfZ,
+          eyeYPos, eyeHalfSep, eyeWidth, eyeHeight, socketDepth,
+          mouthYPos, mouthW, jawScale, chinScale,
+          segU: dikkoU, segV: dikkoV
+        })
+      : createLoftedGeometry(headRings, headRadial, true);
 
     hipsBone.add(
       this._makeOutlinedSkinnedMesh(headGeo, skinMat, bodyBones, "HeadSkinnedMesh")
@@ -1016,23 +1083,23 @@ export class HumanoidBuilder {
       eyeGroup.rotation.y = yawAngle * 0.65;
       headBone.add(eyeGroup);
 
-      const scleraGeo = new THREE.SphereGeometry(eyeWidth * 0.48, 22, 18);
+      const scleraGeo = new THREE.SphereGeometry(eyeWidth * 0.48, exportMode ? 14 : 22, exportMode ? 12 : 18);
       scleraGeo.scale(1.0, eyeHeight / Math.max(1e-4, eyeWidth), 0.52);
       eyeGroup.add(this._makeOutlinedMesh(scleraGeo, scleraMat, `${side}ScleraMesh`));
 
-      const irisGeo = new THREE.SphereGeometry(eyeHeight * 0.44, 18, 16);
+      const irisGeo = new THREE.SphereGeometry(eyeHeight * 0.44, exportMode ? 12 : 18, exportMode ? 10 : 16);
       irisGeo.scale(0.95, 1.0, 0.35);
       irisGeo.translate(0, 0, eyeWidth * 0.20);
       const irisMesh = new THREE.Mesh(irisGeo, irisMat);
       irisMesh.name = `${side}IrisMesh`;
       eyeGroup.add(irisMesh);
 
-      const upperLidGeo = new THREE.TorusGeometry(eyeWidth * 0.47, eyeHeight * 0.095, 10, 22, Math.PI);
+      const upperLidGeo = new THREE.TorusGeometry(eyeWidth * 0.47, eyeHeight * 0.095, exportMode ? 6 : 10, exportMode ? 14 : 22, Math.PI);
       upperLidGeo.scale(1.0, eyeHeight / Math.max(1e-4, eyeWidth), 0.65);
       upperLidGeo.translate(0, eyeHeight * 0.05, eyeWidth * 0.21);
       eyeGroup.add(this._makeOutlinedMesh(upperLidGeo, skinMat, `${side}UpperLidMesh`));
 
-      const browGeo = new THREE.CapsuleGeometry(eyeHeight * 0.13, eyeWidth * 0.88, 6, 12);
+      const browGeo = new THREE.CapsuleGeometry(eyeHeight * 0.13, eyeWidth * 0.88, exportMode ? 4 : 6, exportMode ? 8 : 12);
       browGeo.rotateZ(Math.PI / 2 - sign * 0.07);
       browGeo.scale(1.0, 0.85, 0.55);
       browGeo.translate(0, eyeHeight * 0.78, eyeWidth * 0.26);
@@ -1051,7 +1118,7 @@ export class HumanoidBuilder {
       { y: headH * ((noseBotY + noseTopY) * 0.55), rx: headRx * 0.085, rz: headRz * 0.10, frontBulge: headRz * 0.12 },
       { y: headH * Math.min(0.85, noseTopY + 0.02), rx: headRx * 0.075, rz: headRz * 0.08, frontBulge: headRz * 0.05 }
     ];
-    const noseGeo = createLoftedGeometry(subdivideRings(noseKeyRings, 18), 24, false);
+    const noseGeo = createLoftedGeometry(subdivideRings(noseKeyRings, exportMode ? 10 : 18), exportMode ? 14 : 24, false);
     noseGeo.translate(0, 0, noseBaseZ * 0.93);
     headBone.add(this._makeOutlinedMesh(noseGeo, skinMat, "NoseMesh"));
 
@@ -1066,13 +1133,13 @@ export class HumanoidBuilder {
     mouthGroup.position.set(0, headH * mouthYRatio, mouthZ * 0.97);
     headBone.add(mouthGroup);
 
-    const upperLipGeo = new THREE.CapsuleGeometry(lipH * 0.54, mouthW * 0.72, 8, 16);
+    const upperLipGeo = new THREE.CapsuleGeometry(lipH * 0.54, mouthW * 0.72, exportMode ? 5 : 8, exportMode ? 10 : 16);
     upperLipGeo.rotateZ(Math.PI / 2);
     upperLipGeo.scale(1.0, 0.75, 0.65);
     upperLipGeo.translate(0, lipH * 0.34, 0);
     mouthGroup.add(this._makeOutlinedMesh(upperLipGeo, lipMat, "UpperLipMesh"));
 
-    const lowerLipGeo = new THREE.CapsuleGeometry(lipH * 0.60, mouthW * 0.62, 8, 16);
+    const lowerLipGeo = new THREE.CapsuleGeometry(lipH * 0.60, mouthW * 0.62, exportMode ? 5 : 8, exportMode ? 10 : 16);
     lowerLipGeo.rotateZ(Math.PI / 2);
     lowerLipGeo.scale(1.0, 0.85, 0.72);
     lowerLipGeo.translate(0, -lipH * 0.36, -lipH * 0.12);
@@ -1082,7 +1149,7 @@ export class HumanoidBuilder {
     const earSample = sampleHeadLocalAt(earRatioClamped);
     for (const side of ["Left", "Right"]) {
       const sign = side === "Left" ? 1 : -1;
-      const earGeo = new THREE.SphereGeometry(headH * 0.11, 18, 18);
+      const earGeo = new THREE.SphereGeometry(headH * 0.11, exportMode ? 12 : 18, exportMode ? 12 : 18);
       earGeo.scale(0.30, 1.0, 0.58);
       earGeo.rotateY(-sign * 0.18);
       earGeo.translate(
@@ -1092,7 +1159,6 @@ export class HumanoidBuilder {
       );
       headBone.add(this._makeOutlinedMesh(earGeo, skinMat, `${side}EarMesh`));
     }
-
     // --- 5. DELTOID BALL-AND-SOCKET ARM, DISTINCT WRIST & FULL-SCALE HANDS ---
     const buildArm = (side) => {
       const sign = side === "Left" ? 1 : -1;
@@ -1148,7 +1214,7 @@ export class HumanoidBuilder {
         { y:  deltR * 0.68,                        rx: deltR * 0.36, rz: deltR * 0.44, offsetX: -sign * deltR * 0.54, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
-      const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, 96, true), 44, true, false);
+      const armGeo = createLoftedGeometry(subdivideRings(armKeyRings, armSteps, true), armRadial, true, false);
       upperArmBone.add(
         this._makeOutlinedSkinnedMesh(armGeo, skinMat, armBones, `${side}ArmSkinnedMesh`)
       );
@@ -1184,7 +1250,7 @@ export class HumanoidBuilder {
           { y: -f.len * 0.18, rx: f.r * 0.92, rz: f.r * 0.90 },
           { y:  f.r * 0.45,   rx: f.r * 1.06, rz: f.r * 1.04 }
         ];
-        const fGeo = createLoftedGeometry(subdivideRings(fKeyRings, 20), 16, false);
+        const fGeo = createLoftedGeometry(subdivideRings(fKeyRings, fingerSteps), fingerRadial, false);
         fingerGroup.add(this._makeOutlinedMesh(fGeo, skinMat, `${side}${f.name}Mesh`));
       }
 
@@ -1203,7 +1269,7 @@ export class HumanoidBuilder {
         { y: -thumbLen * 0.22, rx: thumbR * 0.96, rz: thumbR * 0.94 },
         { y:  thumbR * 0.55,   rx: thumbR * 1.18, rz: thumbR * 1.14 }
       ];
-      const thumbGeo = createLoftedGeometry(subdivideRings(thumbKeyRings, 18), 16, false);
+      const thumbGeo = createLoftedGeometry(subdivideRings(thumbKeyRings, fingerSteps), fingerRadial, false);
       thumbGroup.add(this._makeOutlinedMesh(thumbGeo, skinMat, `${side}ThumbMesh`));
     };
 
@@ -1259,7 +1325,7 @@ export class HumanoidBuilder {
         { x: pelvisAnchorX, y: pelvisAnchorY,         z: 0, rx: thighTopR * 0.72, rz: hipRz * 0.84, weights: [[0, 0.90], [1, 0.10]] }
       ];
 
-      const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, 88, false), 40, true, true);
+      const legGeo = createLoftedGeometry(subdivideRings(legKeyRings, legSteps, false), legRadial, true, true);
       thighBone.add(
         this._makeOutlinedSkinnedMesh(legGeo, skinMat, legBones, `${side}LegSkinnedMesh`)
       );
@@ -1283,8 +1349,8 @@ export class HumanoidBuilder {
       ];
 
       const footBodyGeo = createLoftedGeometry(
-        subdivideRings(footSweepRings, 36, false),
-        28,
+        subdivideRings(footSweepRings, footSteps, false),
+        footRadial,
         false,
         true,
         new THREE.Vector3(0, 1, 0)
@@ -1307,8 +1373,8 @@ export class HumanoidBuilder {
           { x: t.xOff, y: soleY + t.ry * 0.86, z: t.zOff + t.len * 1.00, rx: t.rx * 0.38, rz: t.ry * 0.38 }
         ];
         const toeGeo = createLoftedGeometry(
-          subdivideRings(toeRings, 12, false),
-          14,
+          subdivideRings(toeRings, exportMode ? 6 : 12, false),
+          exportMode ? 8 : 14,
           false,
           true,
           new THREE.Vector3(0, 1, 0)
