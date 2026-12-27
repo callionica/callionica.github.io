@@ -148,10 +148,11 @@ export class RendererPipeline {
         "#include <begin_vertex>",
         `
         #include <begin_vertex>
-        transformed += normalize(objectNormal) * 0.0032;
+        transformed += normalize(normal) * 0.0032;
         `
       );
     };
+
 
     // Procedural dermal micro-bump & roughness maps for Realistic PBR
     this.skinMaps = createProceduralSkinMaps(256);
