@@ -1729,8 +1729,9 @@
 
     // Render a pleasing editorial parchment-style back card canvas for text entries
     function createTextBackCanvas(title, text, cacheKey, width = 1024, height = 1024) {
-      if (imageCache.has(cacheKey)) {
-        return imageCache.get(cacheKey);
+      const existing = imageCache.get(cacheKey);
+      if (existing && existing.width === width && existing.height === height) {
+        return existing;
       }
 
       const canvas = document.createElement('canvas');
@@ -1753,62 +1754,30 @@
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
 
-      // Double editorial border frame
-      const outerPad = Math.round(Math.min(width, height) * 0.055);
-      const innerPad = outerPad + 14;
-      ctx.strokeStyle = 'rgba(120, 94, 62, 0.42)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(outerPad, outerPad, width - outerPad * 2, height - outerPad * 2);
-
-      ctx.strokeStyle = 'rgba(120, 94, 62, 0.22)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(innerPad, innerPad, width - innerPad * 2, height - innerPad * 2);
-
-      const contentX = innerPad + Math.round(width * 0.065);
-      const contentWidth = width - contentX * 2;
-
-      // Header title
-      let cursorY = innerPad + Math.round(height * 0.11);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#3e2e1e';
-      ctx.font = `600 ${Math.round(Math.min(width, height) * 0.044)}px Georgia, "Times New Roman", serif`;
-      ctx.fillText(title || 'Field Notes', width / 2, cursorY);
-
-      // Ornamental divider rule
-      cursorY += Math.round(height * 0.045);
-      const ruleHalf = Math.min(180, contentWidth * 0.26);
-      ctx.strokeStyle = 'rgba(146, 112, 68, 0.55)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(width / 2 - ruleHalf, cursorY);
-      ctx.lineTo(width / 2 + ruleHalf, cursorY);
-      ctx.stroke();
-
-      ctx.fillStyle = '#927044';
-      ctx.beginPath();
-      ctx.arc(width / 2, cursorY, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Auto-fit body text to fill the card comfortably
-      const bodyTop = cursorY + Math.round(height * 0.055);
-      const bodyBottom = height - innerPad - Math.round(height * 0.065);
+      // Margins only (no title or border lines) so the text can be larger
+      const padX = Math.round(width * 0.07);
+      const padY = Math.round(height * 0.07);
+      const contentX = padX;
+      const contentWidth = Math.max(120, width - padX * 2);
+      const bodyTop = padY;
+      const bodyBottom = height - padY;
       const maxBodyHeight = Math.max(120, bodyBottom - bodyTop);
 
-      let fontSize = Math.round(Math.min(width, height) * 0.032);
-      const minFontSize = 15;
+      // Auto-fit body text to fill the card comfortably
+      let fontSize = Math.round(Math.min(width, height) * 0.052);
+      const minFontSize = 14;
       let lines = [];
-      let lineHeight = fontSize * 1.48;
+      let lineHeight = fontSize * 1.42;
 
       while (fontSize >= minFontSize) {
         ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
         lines = wrapCanvasText(ctx, text, contentWidth);
-        lineHeight = fontSize * 1.5;
+        lineHeight = fontSize * 1.42;
         if (lines.length * lineHeight <= maxBodyHeight) break;
         fontSize -= 1;
       }
 
-      // Vertically center the wrapped paragraph inside the body area
+      // Vertically center the wrapped paragraph inside the card
       const totalTextHeight = lines.length * lineHeight;
       let lineY = bodyTop + (maxBodyHeight - totalTextHeight) / 2 + lineHeight / 2;
 
@@ -1908,8 +1877,12 @@
       const entry = getActivePuzzleEntry(baseKey);
       if (entry && entry.isExternal) {
         if (isFlipped && entry.backText) {
+          const frontCacheKey = `ext_${entry.key}_front`;
+          const frontCanvas = loadExternalImageCanvas(entry.front, frontCacheKey);
+          const width = (frontCanvas && frontCanvas.width) ? frontCanvas.width : 1024;
+          const height = (frontCanvas && frontCanvas.height) ? frontCanvas.height : 1024;
           const cacheKey = `ext_${entry.key}_back_text`;
-          createTextBackCanvas(entry.name, entry.backText, cacheKey);
+          createTextBackCanvas(entry.name, entry.backText, cacheKey, width, height);
           return cacheKey;
         }
         const url = isFlipped ? entry.back : entry.front;
