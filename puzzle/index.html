@@ -41,6 +41,7 @@
       top: 0;
       left: 0;
       cursor: grab;
+      touch-action: none;
       will-change: transform;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
@@ -338,13 +339,14 @@
     .viewport {
       flex: 1;
       overflow: auto;
+      -webkit-overflow-scrolling: touch;
       background: #070d1a;
       position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 24px;
-      touch-action: none;
+      touch-action: pan-x pan-y;
     }
     .viewport.is-overflowing {
       display: block;
