@@ -2232,13 +2232,29 @@
 
       const piece = pieces.find(p => p.id === dragState.pieceId);
       const snapshot = pieces.map(p => ({ id: p.id, x: p.x, y: p.y }));
+      const draggedId = dragState.pieceId;
+      const dropX = dragState.hoverX;
+      const dropY = dragState.hoverY;
+
+      // Clear drag preview state before computing authoritative drop moves from original positions
+      dragState = null;
 
       if (piece) {
-        piece.x = dragState.hoverX;
-        piece.y = dragState.hoverY;
+        // Restore all pieces to their pre-drag snapshot so drop planning never reads drag preview mutations
+        const snapById = new Map(snapshot.map(s => [s.id, s]));
+        for (const p of pieces) {
+          const snap = snapById.get(p.id);
+          if (snap) {
+            p.x = snap.x;
+            p.y = snap.y;
+          }
+        }
 
-        // Drag is preview-only; always compute the authoritative automove plan on drop
-        const dropPlan = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
+        // Compute the authoritative automove plan relative to the original pre-drag positions
+        const dropPlan = computeAutomovePlan(draggedId, dropX, dropY);
+
+        piece.x = dropX;
+        piece.y = dropY;
 
         for (const m of dropPlan) {
           const target = pieces.find(p => p.id === m.pieceId);
@@ -2248,9 +2264,6 @@
           }
         }
       }
-
-      const draggedId = dragState.pieceId;
-      dragState = null;
 
       if (hasDuplicateOccupiedCells(pieces)) {
         // Attempt to slide overlapping pieces (preferring displaced pieces) to the nearest free cell
