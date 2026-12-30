@@ -885,6 +885,20 @@
     <div id="mobileToastInner" class="mobile-toast-inner font-mono-tech hidden"></div>
   </div>
 
+  <!-- Optional external puzzle catalog: { "images": [{ "name", "description", "front", "back" }] } -->
+  <script id="puzzleCatalogJson" type="application/json">
+  {
+    "images": [
+      {
+        "name": "Greylag Goose",
+        "description": "A goose",
+        "front": "./greylag-goose.jpg",
+        "back": "./greylag-goose.jpg"
+      }
+    ]
+  }
+  </script>
+
   <script>
     const CELL_SIZE = 52;
     const ALLOWED_GRID_SIZES = [4, 8, 16];
@@ -982,12 +996,21 @@
     let puzzleSolved = false;
     let suppressPieceTransition = false;
     const imageCache = new Map();
+    const externalImageLoads = new Map();
+    let puzzleCatalog = [];
+    let usingExternalCatalog = false;
 
     const FLIP_IMAGE_PAIRS = {
       aurora: 'aurora_flipped',
       botanical: 'botanical_flipped',
       terracotta: 'terracotta_flipped'
     };
+
+    const BUILTIN_PUZZLE_OPTIONS = [
+      { key: 'aurora', name: 'Aurora Peaks', description: 'Procedural northern lights over layered ridges.' },
+      { key: 'botanical', name: 'Botanical Dusk', description: 'Procedural sunset halo with overlapping petals.' },
+      { key: 'terracotta', name: 'Terracotta Tide', description: 'Procedural warm topographic wave bands.' }
+    ];
 
     const gridFrame = document.getElementById('gridFrame');
     const viewport = document.getElementById('viewport');
@@ -1021,36 +1044,16 @@
       return piece.units.map(u => ({ x: px + u.dx, y: py + u.dy }));
     }
 
-    function hasDuplicateOccupiedCells(pieceList = pieces) {
+    function hasDuplicateOccupiedCells(pieceList) {
       const seen = new Set();
       for (const p of pieceList) {
         for (const c of getPieceCells(p)) {
-          const key = cellKey(c.x, c.y);
-          if (seen.has(key)) return true;
-          seen.add(key);
+          const k = cellKey(c.x, c.y);
+          if (seen.has(k)) return true;
+          seen.add(k);
         }
       }
       return false;
-    }
-
-    function getPieceCentroid(piece, px = piece.x, py = piece.y) {
-      let sx = 0, sy = 0;
-      for (const u of piece.units) {
-        sx += px + u.dx + 0.5;
-        sy += py + u.dy + 0.5;
-      }
-      return { x: sx / piece.units.length, y: sy / piece.units.length };
-    }
-
-    function showToast(msg) {
-      mobileToastInner.textContent = msg;
-      mobileToastInner.classList.remove('hidden');
-      clearTimeout(showToast._timer);
-      showToast._timer = setTimeout(() => {
-        if (!dragState || !dragState.plan || dragState.plan.length === 0) {
-          mobileToastInner.classList.add('hidden');
-        }
-      }, 1600);
     }
 
     function savePersistedState() {
@@ -1063,28 +1066,11 @@
           puzzleSolved,
           nextPieceId,
           selectedPieceId,
-          pieces: pieces.map(p => ({
-            id: p.id,
-            name: p.name,
-            type: p.type,
-            x: p.x,
-            y: p.y,
-            color: p.color,
-            srcX: p.srcX,
-            srcY: p.srcY,
-            gridSpan: p.gridSpan,
-            imageKey: p.imageKey,
-            units: p.units.map(u => ({
-              dx: u.dx,
-              dy: u.dy,
-              srcX: u.srcX,
-              srcY: u.srcY
-            }))
-          }))
+          pieces
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch (err) {
-        console.warn('Failed to save persisted state:', err);
+        console.warn('Unable to save state:', err);
       }
     }
 
@@ -1093,64 +1079,64 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return false;
         const data = JSON.parse(raw);
-        if (!data || typeof data !== 'object') return false;
+        if (!data || !Array.isArray(data.pieces) || data.pieces.length === 0) return false;
 
         if (ALLOWED_GRID_SIZES.includes(Number(data.minGridSize))) {
           minGridSize = Number(data.minGridSize);
         }
-        if (typeof data.selectedImageKey === 'string' && FLIP_IMAGE_PAIRS[data.selectedImageKey]) {
-          selectedImageKey = data.selectedImageKey;
+        if (typeof data.selectedImageKey === 'string') {
+          const isValidBuiltin = Boolean(FLIP_IMAGE_PAIRS[data.selectedImageKey]);
+          const isValidExternal = usingExternalCatalog && puzzleCatalog.some(item => item.key === data.selectedImageKey);
+          if (isValidBuiltin || isValidExternal) {
+            selectedImageKey = data.selectedImageKey;
+          }
         }
         if (typeof data.selectedBgKey === 'string' && BACKGROUND_THEMES[data.selectedBgKey]) {
           selectedBgKey = data.selectedBgKey;
         }
         isFlipped = Boolean(data.isFlipped);
         puzzleSolved = Boolean(data.puzzleSolved);
+        selectedPieceId = typeof data.selectedPieceId === 'number' ? data.selectedPieceId : null;
 
-        if (!Array.isArray(data.pieces) || data.pieces.length === 0) return false;
+        pieces = data.pieces.map((p, idx) => ({
+          id: typeof p.id === 'number' ? p.id : idx + 1,
+          name: typeof p.name === 'string' ? p.name : `Tile ${idx + 1}`,
+          type: typeof p.type === 'string' ? p.type : 'unit',
+          x: Number(p.x) || 0,
+          y: Number(p.y) || 0,
+          color: typeof p.color === 'string' ? p.color : UNIT_COLORS[idx % UNIT_COLORS.length],
+          units: Array.isArray(p.units) && p.units.length > 0
+            ? p.units.map(u => ({
+                dx: Number(u.dx) || 0,
+                dy: Number(u.dy) || 0,
+                srcX: u.srcX !== undefined ? Number(u.srcX) : undefined,
+                srcY: u.srcY !== undefined ? Number(u.srcY) : undefined
+              }))
+            : [{ dx: 0, dy: 0, srcX: Number(p.srcX) || 0, srcY: Number(p.srcY) || 0 }],
+          srcX: p.srcX !== undefined ? Number(p.srcX) : undefined,
+          srcY: p.srcY !== undefined ? Number(p.srcY) : undefined,
+          gridSpan: Math.max(1, Number(p.gridSpan) || minGridSize),
+          imageKey: typeof p.imageKey === 'string' ? p.imageKey : selectedImageKey
+        }));
 
-        const restoredPieces = [];
-        let maxId = 0;
-
-        for (const p of data.pieces) {
-          if (!p || !Array.isArray(p.units) || p.units.length === 0) continue;
-          const id = Number(p.id);
-          if (!Number.isFinite(id)) continue;
-          if (id > maxId) maxId = id;
-
-          restoredPieces.push({
-            id,
-            name: typeof p.name === 'string' ? p.name : `Piece ${id}`,
-            type: typeof p.type === 'string' ? p.type : 'unit',
-            x: Number.isFinite(Number(p.x)) ? Number(p.x) : 0,
-            y: Number.isFinite(Number(p.y)) ? Number(p.y) : 0,
-            color: typeof p.color === 'string' ? p.color : UNIT_COLORS[id % UNIT_COLORS.length],
-            srcX: Number.isFinite(Number(p.srcX)) ? Number(p.srcX) : 0,
-            srcY: Number.isFinite(Number(p.srcY)) ? Number(p.srcY) : 0,
-            gridSpan: Number.isFinite(Number(p.gridSpan)) ? Number(p.gridSpan) : minGridSize,
-            imageKey: typeof p.imageKey === 'string' ? p.imageKey : selectedImageKey,
-            units: p.units.map(u => ({
-              dx: Number.isFinite(Number(u.dx)) ? Number(u.dx) : 0,
-              dy: Number.isFinite(Number(u.dy)) ? Number(u.dy) : 0,
-              srcX: Number.isFinite(Number(u.srcX)) ? Number(u.srcX) : 0,
-              srcY: Number.isFinite(Number(u.srcY)) ? Number(u.srcY) : 0
-            }))
-          });
-        }
-
-        if (restoredPieces.length === 0) return false;
-
-        pieces = restoredPieces;
-        nextPieceId = Math.max(maxId + 1, Number(data.nextPieceId) || 1);
-        selectedPieceId = Number.isFinite(Number(data.selectedPieceId)) ? Number(data.selectedPieceId) : null;
+        const maxId = pieces.reduce((acc, p) => Math.max(acc, p.id), 0);
+        nextPieceId = Math.max(Number(data.nextPieceId) || 1, maxId + 1);
         return true;
       } catch (err) {
-        console.warn('Failed to load persisted state, resetting:', err);
-        try {
-          localStorage.removeItem(STORAGE_KEY);
-        } catch (_) {}
+        console.warn('Unable to restore state:', err);
         return false;
       }
+    }
+
+    function showToast(msg) {
+      mobileToastInner.textContent = msg;
+      mobileToastInner.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        if (!dragState || !dragState.plan || dragState.plan.length === 0) {
+          mobileToastInner.classList.add('hidden');
+        }
+      }, 1600);
     }
 
     function ensureAudioContext() {
@@ -1465,7 +1451,120 @@
       return imageCache.get(key);
     }
 
+    function getActivePuzzleEntry(baseKey = selectedImageKey) {
+      return puzzleCatalog.find(item => item.key === baseKey) || null;
+    }
+
+    function loadExternalImageCanvas(url, cacheKey) {
+      if (imageCache.has(cacheKey)) {
+        return imageCache.get(cacheKey);
+      }
+      // Seed with a placeholder canvas until the external image finishes loading.
+      const placeholder = createArtworkCanvas(selectedImageKey);
+      imageCache.set(cacheKey, placeholder);
+
+      if (!externalImageLoads.has(url)) {
+        const promise = new Promise((resolve) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const size = 1024;
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, size, size);
+            imageCache.set(cacheKey, canvas);
+            resolve(canvas);
+          };
+          img.onerror = () => {
+            resolve(placeholder);
+          };
+          img.src = url;
+        }).then(() => {
+          externalImageLoads.delete(url);
+          renderPieces();
+        });
+        externalImageLoads.set(url, promise);
+      }
+
+      return placeholder;
+    }
+
+    function loadPuzzleCatalogFromJson() {
+      const fallback = BUILTIN_PUZZLE_OPTIONS.map(item => ({ ...item, isExternal: false }));
+      const scriptEl = document.getElementById('puzzleCatalogJson');
+      if (!scriptEl) {
+        usingExternalCatalog = false;
+        puzzleCatalog = fallback;
+        return;
+      }
+
+      try {
+        const raw = (scriptEl.textContent || '').trim();
+        if (!raw) {
+          usingExternalCatalog = false;
+          puzzleCatalog = fallback;
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.images) ? parsed.images : []);
+        const valid = list
+          .map((entry, idx) => {
+            if (!entry || typeof entry !== 'object') return null;
+            const front = typeof entry.front === 'string' ? entry.front.trim() : '';
+            const back = typeof entry.back === 'string' ? entry.back.trim() : '';
+            if (!front && !back) return null;
+            const name = (typeof entry.name === 'string' && entry.name.trim()) ? entry.name.trim() : `Puzzle ${idx + 1}`;
+            const description = typeof entry.description === 'string' ? entry.description.trim() : '';
+            return {
+              key: `json_${idx}`,
+              name,
+              description,
+              front: front || back,
+              back: back || front,
+              isExternal: true
+            };
+          })
+          .filter(Boolean);
+
+        if (valid.length === 0) {
+          usingExternalCatalog = false;
+          puzzleCatalog = fallback;
+        } else {
+          usingExternalCatalog = true;
+          puzzleCatalog = valid;
+        }
+      } catch (err) {
+        console.warn('Invalid puzzle catalog JSON, falling back to built-in images:', err);
+        usingExternalCatalog = false;
+        puzzleCatalog = fallback;
+      }
+    }
+
+    function populateImageSelect() {
+      imageSelect.innerHTML = '';
+      for (const item of puzzleCatalog) {
+        const opt = document.createElement('option');
+        opt.value = item.key;
+        opt.textContent = item.name;
+        if (item.description) opt.title = item.description;
+        imageSelect.appendChild(opt);
+      }
+      if (!puzzleCatalog.some(item => item.key === selectedImageKey)) {
+        selectedImageKey = puzzleCatalog[0].key;
+      }
+      imageSelect.value = selectedImageKey;
+    }
+
     function getActiveArtworkKey(baseKey = selectedImageKey) {
+      const entry = getActivePuzzleEntry(baseKey);
+      if (entry && entry.isExternal) {
+        const url = isFlipped ? entry.back : entry.front;
+        const cacheKey = `ext_${entry.key}_${isFlipped ? 'back' : 'front'}`;
+        loadExternalImageCanvas(url, cacheKey);
+        return cacheKey;
+      }
       if (!isFlipped) return baseKey;
       return FLIP_IMAGE_PAIRS[baseKey] || baseKey;
     }
@@ -2366,8 +2465,9 @@
     });
     imageSelect.addEventListener('change', (e) => {
       selectedImageKey = e.target.value;
+      const entry = getActivePuzzleEntry(selectedImageKey);
       initDefaultPieces();
-      showToast(`Image: ${imageSelect.options[imageSelect.selectedIndex].text}`);
+      showToast(entry && entry.description ? `${entry.name} — ${entry.description}` : `Image: ${imageSelect.options[imageSelect.selectedIndex].text}`);
     });
     bgSelect.addEventListener('change', (e) => {
       applyBackgroundTheme(e.target.value);
@@ -2382,7 +2482,9 @@
       }
     });
 
+    loadPuzzleCatalogFromJson();
     const restored = loadPersistedState();
+    populateImageSelect();
     gridSizeSelect.value = String(minGridSize);
     imageSelect.value = selectedImageKey;
     bgSelect.value = selectedBgKey;
