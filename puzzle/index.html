@@ -766,6 +766,7 @@
       <label class="size-control" for="gridSizeSelect">
         <span>Size</span>
         <select id="gridSizeSelect" class="size-select font-mono-tech" aria-label="Grid size">
+          <option value="2">2 × 2</option>
           <option value="4">4 × 4</option>
           <option value="8">8 × 8</option>
           <option value="12x16">12 × 16</option>
@@ -917,6 +918,7 @@
     const CELL_SIZE = 52;
     const AUTOMOVE_MAX_UNITS = 5;
     const GRID_SIZE_PRESETS = {
+      '2': { cols: 2, rows: 2, label: '2×2' },
       '4': { cols: 4, rows: 4, label: '4×4' },
       '8': { cols: 8, rows: 8, label: '8×8' },
       '12x16': { cols: 12, rows: 16, label: '12×16' },
@@ -1917,7 +1919,11 @@
     function shufflePiecesDensely() {
       if (pieces.length <= 1) return;
 
-      const order = shuffleArray(pieces).sort((a, b) => b.units.length - a.units.length);
+      const order = shuffleArray(pieces).sort((a, b) => {
+        const sizeDiff = b.units.length - a.units.length;
+        if (sizeDiff !== 0) return sizeDiff;
+        return Math.random() - 0.5;
+      });
       const occupied = new Set();
       const centerX = Math.floor(gridCols / 2);
       const centerY = Math.floor(gridRows / 2);
@@ -1935,17 +1941,39 @@
       const canPlaceAt = (piece, tx, ty) =>
         piece.units.every(u => !occupied.has(cellKey(tx + u.dx, ty + u.dy)));
 
-      for (const p of order) {
+      for (let idx = 0; idx < order.length; idx++) {
+        const p = order[idx];
         let placed = false;
-        for (const cand of candidates) {
-          if (canPlaceAt(p, cand.x, cand.y)) {
-            p.x = cand.x;
-            p.y = cand.y;
+
+        // For the first multi-unit piece, align its bounding-box center to (centerX, centerY).
+        if (idx === 0 && p.units.length > 1) {
+          const minDx = Math.min(...p.units.map(u => u.dx));
+          const maxDx = Math.max(...p.units.map(u => u.dx));
+          const minDy = Math.min(...p.units.map(u => u.dy));
+          const maxDy = Math.max(...p.units.map(u => u.dy));
+          const centeredX = centerX - Math.round((minDx + maxDx) / 2);
+          const centeredY = centerY - Math.round((minDy + maxDy) / 2);
+          if (canPlaceAt(p, centeredX, centeredY)) {
+            p.x = centeredX;
+            p.y = centeredY;
             for (const u of p.units) {
               occupied.add(cellKey(p.x + u.dx, p.y + u.dy));
             }
             placed = true;
-            break;
+          }
+        }
+
+        if (!placed) {
+          for (const cand of candidates) {
+            if (canPlaceAt(p, cand.x, cand.y)) {
+              p.x = cand.x;
+              p.y = cand.y;
+              for (const u of p.units) {
+                occupied.add(cellKey(p.x + u.dx, p.y + u.dy));
+              }
+              placed = true;
+              break;
+            }
           }
         }
         if (!placed) {
