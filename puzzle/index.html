@@ -903,6 +903,7 @@
 
   <script>
     const CELL_SIZE = 52;
+    const AUTOMOVE_MAX_UNITS = 5;
     const GRID_SIZE_PRESETS = {
       '4': { cols: 4, rows: 4, label: '4×4' },
       '8': { cols: 8, rows: 8, label: '8×8' },
@@ -1068,6 +1069,10 @@
 
     function getPieceCells(piece, px = piece.x, py = piece.y) {
       return piece.units.map(u => ({ x: px + u.dx, y: py + u.dy }));
+    }
+
+    function canAutomovePiece(piece) {
+      return Boolean(piece) && Array.isArray(piece.units) && piece.units.length <= AUTOMOVE_MAX_UNITS;
     }
 
     function hasDuplicateOccupiedCells(pieceList) {
@@ -1500,7 +1505,6 @@
       const availW = Math.max(240, vpRect.width - padX);
       const availH = Math.max(240, vpRect.height - padY);
 
-      // Keep the physical puzzle footprint consistent across grid sizes (~62% of viewport, aspect-matched)
       const targetArea = Math.min(availW * availH * 0.62, 720 * 720);
       let baseW = Math.sqrt(targetArea * safeRatio);
       let baseH = baseW / safeRatio;
@@ -1697,7 +1701,8 @@
             const canvas = unitEl.querySelector('canvas');
             if (!canvas) return;
             const ctx = canvas.getContext('2d');
-            const artKey = getActiveArtworkKey(p.imageKey ? p.imageKey : selectedImageKey);
+            const pieceImageKey = p.imageKey ? p.imageKey : selectedImageKey;
+            const artKey = getActiveArtworkKey(pieceImageKey);
             const art = getArtworkCanvas(artKey);
             const spanX = Math.max(1, Number(p.gridCols) || gridCols);
             const spanY = Math.max(1, Number(p.gridRows) || gridRows);
@@ -1818,6 +1823,17 @@
         settledCells.add(cellKey(c.x, c.y));
       }
 
+      // Seed immovable pieces as hard obstacles up front (excluding the piece being moved)
+      for (const p of pieces) {
+        if (p.id === movingPieceId) continue;
+        if (!canAutomovePiece(p)) {
+          settledPieceIds.add(p.id);
+          for (const c of getPieceCells(p)) {
+            settledCells.add(cellKey(c.x, c.y));
+          }
+        }
+      }
+
       const moves = new Map();
       const queue = [movingPieceId];
       let safety = 0;
@@ -1830,7 +1846,7 @@
 
         const colliding = pieces.filter(other => {
           if (settledPieceIds.has(other.id)) return false;
-          if (Array.isArray(other.units) && other.units.length >= 6) return false;
+          if (!canAutomovePiece(other)) return false;
           const otherPos = simPos.get(other.id);
           return getPieceCells(other, otherPos.x, otherPos.y).some(c => anchorCells.has(cellKey(c.x, c.y)));
         });
@@ -1974,7 +1990,6 @@
       return `border-style: solid; border-color: ${borderColor}; border-width: ${bt}px ${br}px ${bb}px ${bl}px;`;
     }
 
-    // In renderPieces(), use integer pixel offsets and dimensions so adjacent units meet cleanly.
     function renderPieces() {
       const existingEls = new Map();
       for (const el of piecesLayer.querySelectorAll('[data-piece-id]')) {
@@ -2237,11 +2252,9 @@
       const dropX = dragState.hoverX;
       const dropY = dragState.hoverY;
 
-      // Clear drag preview state before computing authoritative drop moves from original positions
       dragState = null;
 
       if (piece) {
-        // Restore all pieces to their pre-drag snapshot so drop planning never reads drag preview mutations
         const snapById = new Map(snapshot.map(s => [s.id, s]));
         for (const p of pieces) {
           const snap = snapById.get(p.id);
@@ -2251,7 +2264,6 @@
           }
         }
 
-        // Compute the authoritative automove plan relative to the original pre-drag positions
         const dropPlan = computeAutomovePlan(draggedId, dropX, dropY);
 
         piece.x = dropX;
@@ -2267,7 +2279,6 @@
       }
 
       if (hasDuplicateOccupiedCells(pieces)) {
-        // Attempt to slide overlapping pieces (preferring displaced pieces) to the nearest free cell
         const snapById = new Map(snapshot.map(s => [s.id, s]));
         const claimCellMap = new Map();
         for (const p of pieces) {
@@ -2287,7 +2298,6 @@
             }
           }
         }
-        // If only the dragged piece collided with itself (shouldn't happen) or nothing else, include draggedId
         if (conflictedIds.size === 0) {
           for (const ids of claimCellMap.values()) {
             if (ids.length > 1) {
@@ -2295,6 +2305,12 @@
             }
           }
         }
+
+        const orderedConflictedIds = Array.from(conflictedIds).sort((a, b) => {
+          const pa = pieces.find(item => item.id === a);
+          const pb = pieces.find(item => item.id === b);
+          return (canAutomovePiece(pa) ? 0 : 1) - (canAutomovePiece(pb) ? 0 : 1);
+        });
 
         const occupied = new Set();
         for (const p of pieces) {
@@ -2307,7 +2323,7 @@
         const isFreeAt = (pieceObj, tx, ty) =>
           getPieceCells(pieceObj, tx, ty).every(c => !occupied.has(cellKey(c.x, c.y)));
 
-        for (const id of conflictedIds) {
+        for (const id of orderedConflictedIds) {
           const p = pieces.find(item => item.id === id);
           if (!p) continue;
           const snap = snapById.get(id);
@@ -2547,7 +2563,6 @@
         dragState.hoverY = newHoverY;
       }
 
-      // Only start the preview timer once the pointer has essentially stopped moving
       if (dragPlanTimer) {
         clearTimeout(dragPlanTimer);
         dragPlanTimer = null;
