@@ -817,6 +817,10 @@
         Flip
       </button>
 
+      <button id="btnShuffle" class="btn" type="button" title="Shuffle pieces into a dense layout without breaking groups">
+        Shuffle
+      </button>
+
       <div class="divider-v"></div>
 
       <button id="btnReset" class="btn btn-reset hidden">Reset Grid</button>
@@ -1070,6 +1074,7 @@
     const bgSelect = document.getElementById('bgSelect');
     const borderSelect = document.getElementById('borderSelect');
     const btnFlip = document.getElementById('btnFlip');
+    const btnShuffle = document.getElementById('btnShuffle');
     const boundsNote = document.getElementById('boundsNote');
     const pieceCountBadge = document.getElementById('pieceCountBadge');
     const boundXEl = document.getElementById('boundX');
@@ -1895,6 +1900,73 @@
       updateBounds();
       renderAll();
       savePersistedState();
+    }
+
+    function shufflePiecesDensely() {
+      if (pieces.length <= 1) return;
+
+      // Sort larger pieces first (with random tie-breaking) so they pack cleanly
+      const order = shuffleArray(pieces).sort((a, b) => b.units.length - a.units.length);
+      const occupied = new Set();
+      const centerX = Math.floor(gridCols / 2);
+      const centerY = Math.floor(gridRows / 2);
+
+      // Build candidate grid cells sorted by distance to center with slight randomness
+      const maxRadius = Math.max(gridCols, gridRows) + Math.ceil(Math.sqrt(pieces.reduce((s, p) => s + p.units.length, 0)));
+      const candidates = [];
+      for (let y = centerY - maxRadius; y <= centerY + maxRadius; y++) {
+        for (let x = centerX - maxRadius; x <= centerX + maxRadius; x++) {
+          const dist = Math.hypot(x - centerX, y - centerY);
+          candidates.push({ x, y, sortKey: dist + (Math.random() * 1.4 - 0.7) });
+        }
+      }
+      candidates.sort((a, b) => a.sortKey - b.sortKey);
+
+      const canPlaceAt = (piece, tx, ty) =>
+        piece.units.every(u => !occupied.has(cellKey(tx + u.dx, ty + u.dy)));
+
+      for (const p of order) {
+        let placed = false;
+        for (const cand of candidates) {
+          if (canPlaceAt(p, cand.x, cand.y)) {
+            p.x = cand.x;
+            p.y = cand.y;
+            for (const u of p.units) {
+              occupied.add(cellKey(p.x + u.dx, p.y + u.dy));
+            }
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          // Fallback: keep scanning outward if needed
+          for (let r = maxRadius + 1; r <= maxRadius + 30 && !placed; r++) {
+            for (const dir of DIRECTIONS) {
+              const tx = centerX + dir.dx * r;
+              const ty = centerY + dir.dy * r;
+              if (canPlaceAt(p, tx, ty)) {
+                p.x = tx;
+                p.y = ty;
+                for (const u of p.units) {
+                  occupied.add(cellKey(p.x + u.dx, p.y + u.dy));
+                }
+                placed = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      const mergedCount = coalesceBoard();
+      if (mergedCount > 0) {
+        playCoalesceNote();
+      }
+      updateBounds();
+      renderAll();
+      checkGameComplete();
+      savePersistedState();
+      showToast(mergedCount > 0 ? `Shuffled — coalesced ${mergedCount}` : 'Pieces shuffled');
     }
 
     function applyBackgroundTheme(key = selectedBgKey) {
@@ -2776,6 +2848,7 @@
       showToast(`Border: ${borderSelect.options[borderSelect.selectedIndex].text}`);
     });
     btnFlip.addEventListener('click', triggerPageTurnFlip);
+    btnShuffle.addEventListener('click', shufflePiecesDensely);
     document.getElementById('btnReset').addEventListener('click', initDefaultPieces);
 
     window.addEventListener('keydown', (e) => {
