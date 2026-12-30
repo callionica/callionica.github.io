@@ -1973,7 +1973,7 @@
       return `border-style: solid; border-color: ${borderColor}; border-width: ${bt}px ${br}px ${bb}px ${bl}px;`;
     }
 
-    // In renderPieces(), bleed adjacent sides by 0.6px in Safari so subpixel seams don't show the background.
+    // In renderPieces(), use integer pixel offsets and dimensions so adjacent units meet cleanly.
     function renderPieces() {
       const existingEls = new Map();
       for (const el of piecesLayer.querySelectorAll('[data-piece-id]')) {
@@ -2022,8 +2022,8 @@
           px = (renderX - gridBounds.minX) * unitWidth;
           py = (renderY - gridBounds.minY) * unitHeight;
         }
-        px = Math.round(px * 10) / 10;
-        py = Math.round(py * 10) / 10;
+        px = Math.round(px);
+        py = Math.round(py);
         el.style.setProperty('--piece-x', `${px}px`);
         el.style.setProperty('--piece-y', `${py}px`);
         const transformVal = `translate3d(${px}px, ${py}px, 0)`;
@@ -2031,21 +2031,15 @@
         el.style.transform = transformVal;
 
         const unitSet = new Set(p.units.map(u => cellKey(u.dx, u.dy)));
-        const bleed = 0.6;
-        const canvasW = Math.ceil(unitWidth);
-        const canvasH = Math.ceil(unitHeight);
+        const canvasW = Math.max(1, Math.round(unitWidth));
+        const canvasH = Math.max(1, Math.round(unitHeight));
 
         let innerHTML = '';
         for (const u of p.units) {
-          const hasTop = unitSet.has(cellKey(u.dx, u.dy - 1));
-          const hasBottom = unitSet.has(cellKey(u.dx, u.dy + 1));
-          const hasLeft = unitSet.has(cellKey(u.dx - 1, u.dy));
-          const hasRight = unitSet.has(cellKey(u.dx + 1, u.dy));
-
-          const left = u.dx * unitWidth - (hasLeft ? bleed : 0);
-          const top = u.dy * unitHeight - (hasTop ? bleed : 0);
-          const width = unitWidth + (hasLeft ? bleed : 0) + (hasRight ? bleed : 0);
-          const height = unitHeight + (hasTop ? bleed : 0) + (hasBottom ? bleed : 0);
+          const left = Math.round(u.dx * unitWidth);
+          const top = Math.round(u.dy * unitHeight);
+          const width = Math.max(1, Math.round((u.dx + 1) * unitWidth) - left);
+          const height = Math.max(1, Math.round((u.dy + 1) * unitHeight) - top);
 
           const borderColor = isDragging ? '#fbbf24' : (isSelected ? '#f8fafc' : 'rgba(241, 245, 249, 0.88)');
           const borderStyle = getUnitBorderStyle(u, unitSet, borderColor, 1);
