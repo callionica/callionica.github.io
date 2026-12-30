@@ -1566,6 +1566,11 @@
 
     function loadPuzzleCatalogFromJson() {
       const fallback = BUILTIN_PUZZLE_OPTIONS.map(item => ({ ...item, isExternal: false }));
+      if (document.documentElement.dataset.isFramed === 'true') {
+        usingExternalCatalog = false;
+        puzzleCatalog = fallback;
+        return;
+      }
       const scriptEl = document.getElementById('puzzleCatalogJson');
       if (!scriptEl) {
         usingExternalCatalog = false;
@@ -2575,6 +2580,10 @@
         renderAll();
       }
     });
+
+    if (window.self !== window.top) {
+      document.documentElement.dataset.isFramed = 'true';
+    }
 
     loadPuzzleCatalogFromJson();
     const restored = loadPersistedState();
