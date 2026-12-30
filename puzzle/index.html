@@ -1032,6 +1032,7 @@
     let dragState = null;
     let dragPlanTimer = null;
     let audioCtx = null;
+    let audioUnlocked = false;
     let selectedImageKey = 'aurora';
     let selectedBgKey = 'midnight';
     let selectedBorderKey = 'auto';
@@ -1220,6 +1221,14 @@
         if (audioCtx.state === 'suspended') {
           audioCtx.resume().catch(() => {});
         }
+        if (!audioUnlocked && audioCtx.state === 'running') {
+          const buf = audioCtx.createBuffer(1, 1, 22050);
+          const src = audioCtx.createBufferSource();
+          src.buffer = buf;
+          src.connect(audioCtx.destination);
+          src.start(0);
+          audioUnlocked = true;
+        }
         return audioCtx;
       } catch (err) {
         console.warn('Audio unavailable:', err);
@@ -1227,12 +1236,21 @@
       }
     }
 
+    function unlockAudioFromGesture() {
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(() => {
+          ensureAudioContext();
+        }).catch(() => {});
+      }
+    }
+
     function playCoalesceNote() {
       const ctx = ensureAudioContext();
       if (!ctx) return;
       if (ctx.state === 'suspended') {
-        ctx.resume().then(() => playCoalesceNote()).catch(() => {});
-        return;
+        ctx.resume().catch(() => {});
       }
 
       const now = ctx.currentTime;
@@ -1276,8 +1294,7 @@
       const ctx = ensureAudioContext();
       if (!ctx) return;
       if (ctx.state === 'suspended') {
-        ctx.resume().then(() => playSuccessChord()).catch(() => {});
-        return;
+        ctx.resume().catch(() => {});
       }
 
       const now = ctx.currentTime;
@@ -1905,13 +1922,11 @@
     function shufflePiecesDensely() {
       if (pieces.length <= 1) return;
 
-      // Sort larger pieces first (with random tie-breaking) so they pack cleanly
       const order = shuffleArray(pieces).sort((a, b) => b.units.length - a.units.length);
       const occupied = new Set();
       const centerX = Math.floor(gridCols / 2);
       const centerY = Math.floor(gridRows / 2);
 
-      // Build candidate grid cells sorted by distance to center with slight randomness
       const maxRadius = Math.max(gridCols, gridRows) + Math.ceil(Math.sqrt(pieces.reduce((s, p) => s + p.units.length, 0)));
       const candidates = [];
       for (let y = centerY - maxRadius; y <= centerY + maxRadius; y++) {
@@ -1939,7 +1954,6 @@
           }
         }
         if (!placed) {
-          // Fallback: keep scanning outward if needed
           for (let r = maxRadius + 1; r <= maxRadius + 30 && !placed; r++) {
             for (const dir of DIRECTIONS) {
               const tx = centerX + dir.dx * r;
@@ -2850,6 +2864,9 @@
     btnFlip.addEventListener('click', triggerPageTurnFlip);
     btnShuffle.addEventListener('click', shufflePiecesDensely);
     document.getElementById('btnReset').addEventListener('click', initDefaultPieces);
+
+    window.addEventListener('pointerdown', unlockAudioFromGesture, { passive: true });
+    window.addEventListener('touchstart', unlockAudioFromGesture, { passive: true });
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'r' || e.key === 'R') {
