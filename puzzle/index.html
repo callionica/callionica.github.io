@@ -1764,32 +1764,33 @@
       const contentWidth = Math.max(120, width - padX * 2);
       const rowHeight = height / safeRows;
 
-      // Try to fit all text inside `safeRows` with 1 line per row (or `linesPerRow` lines per row if needed)
+      // Choose the largest font size that fits all lines within `safeRows` (allowing 2+ lines per row)
       let chosenFontSize = 14;
       let chosenLines = [];
       let chosenLinesPerRow = 1;
       const minFontSize = 10;
       let fitted = false;
 
-      for (let linesPerRow = 1; linesPerRow <= 6 && !fitted; linesPerRow++) {
+      const maxPossibleFont = Math.max(minFontSize, Math.floor(rowHeight * 0.42));
+      for (let fontSize = maxPossibleFont; fontSize >= minFontSize; fontSize--) {
+        const linesPerRow = Math.max(1, Math.floor(rowHeight / (fontSize * 1.25)));
         const slotHeight = rowHeight / linesPerRow;
-        const maxFontForSlot = Math.max(minFontSize, Math.floor(slotHeight * 0.68));
-        for (let fontSize = maxFontForSlot; fontSize >= minFontSize; fontSize--) {
-          ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
-          const lines = wrapCanvasText(ctx, text, contentWidth);
-          if (lines.length <= safeRows * linesPerRow) {
-            chosenFontSize = fontSize;
-            chosenLines = lines;
-            chosenLinesPerRow = linesPerRow;
-            fitted = true;
-            break;
-          }
+        if (fontSize > slotHeight * 0.78) continue;
+
+        ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
+        const lines = wrapCanvasText(ctx, text, contentWidth);
+        if (lines.length <= safeRows * linesPerRow) {
+          chosenFontSize = fontSize;
+          chosenLines = lines;
+          chosenLinesPerRow = linesPerRow;
+          fitted = true;
+          break;
         }
       }
 
       if (!fitted) {
-        chosenLinesPerRow = 6;
         chosenFontSize = minFontSize;
+        chosenLinesPerRow = Math.max(1, Math.floor(rowHeight / (minFontSize * 1.25)));
         ctx.font = `400 ${chosenFontSize}px Georgia, "Times New Roman", serif`;
         chosenLines = wrapCanvasText(ctx, text, contentWidth);
       }
