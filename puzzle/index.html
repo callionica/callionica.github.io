@@ -800,6 +800,19 @@
         </select>
       </label>
 
+      <label class="size-control" for="borderSelect">
+        <span>Border</span>
+        <select id="borderSelect" class="size-select" aria-label="Piece border colour">
+          <option value="auto">Auto</option>
+          <option value="white">White</option>
+          <option value="ivory">Ivory</option>
+          <option value="silver">Silver</option>
+          <option value="slate">Slate</option>
+          <option value="charcoal">Charcoal</option>
+          <option value="black">Black</option>
+        </select>
+      </label>
+
       <button id="btnFlip" class="btn btn-flip" type="button" aria-pressed="false">
         Flip
       </button>
@@ -994,6 +1007,16 @@
       }
     };
 
+    const BORDER_THEMES = {
+      auto: { label: 'Auto', color: null },
+      white: { label: 'White', color: 'rgba(255, 255, 255, 0.92)' },
+      ivory: { label: 'Ivory', color: 'rgba(254, 249, 231, 0.92)' },
+      silver: { label: 'Silver', color: 'rgba(203, 213, 225, 0.90)' },
+      slate: { label: 'Slate', color: 'rgba(51, 65, 85, 0.92)' },
+      charcoal: { label: 'Charcoal', color: 'rgba(30, 41, 59, 0.92)' },
+      black: { label: 'Black', color: 'rgba(2, 6, 23, 0.92)' }
+    };
+
     let pieces = [];
     let nextPieceId = 1;
     let selectedPieceId = null;
@@ -1007,12 +1030,14 @@
     let audioCtx = null;
     let selectedImageKey = 'aurora';
     let selectedBgKey = 'midnight';
+    let selectedBorderKey = 'auto';
     let isFlipped = false;
     let isFlipAnimating = false;
     let puzzleSolved = false;
     let suppressPieceTransition = false;
     const imageCache = new Map();
     const imageAspectRatios = new Map();
+    const imageLuminanceCache = new Map();
     const externalImageLoads = new Map();
     let puzzleCatalog = [];
     let usingExternalCatalog = false;
@@ -1043,6 +1068,7 @@
     const gridSizeSelect = document.getElementById('gridSizeSelect');
     const imageSelect = document.getElementById('imageSelect');
     const bgSelect = document.getElementById('bgSelect');
+    const borderSelect = document.getElementById('borderSelect');
     const btnFlip = document.getElementById('btnFlip');
     const boundsNote = document.getElementById('boundsNote');
     const pieceCountBadge = document.getElementById('pieceCountBadge');
@@ -1096,6 +1122,7 @@
           minGridSize,
           selectedImageKey,
           selectedBgKey,
+          selectedBorderKey,
           isFlipped,
           puzzleSolved,
           nextPieceId,
@@ -1129,6 +1156,9 @@
         }
         if (typeof data.selectedBgKey === 'string' && BACKGROUND_THEMES[data.selectedBgKey]) {
           selectedBgKey = data.selectedBgKey;
+        }
+        if (typeof data.selectedBorderKey === 'string' && BORDER_THEMES[data.selectedBorderKey]) {
+          selectedBorderKey = data.selectedBorderKey;
         }
         isFlipped = Boolean(data.isFlipped);
         puzzleSolved = Boolean(data.puzzleSolved);
@@ -1487,8 +1517,94 @@
         const canvas = createArtworkCanvas(key);
         imageCache.set(key, canvas);
         imageAspectRatios.set(key, canvas.width / Math.max(1, canvas.height));
+        imageLuminanceCache.delete(key);
       }
       return imageCache.get(key);
+    }
+
+    function parseHexToRgb(hex) {
+      if (typeof hex !== 'string') return { r: 11, g: 17, b: 32 };
+      const cleaned = hex.replace('#', '').trim();
+      if (cleaned.length !== 6) return { r: 11, g: 17, b: 32 };
+      const n = parseInt(cleaned, 16);
+      return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    }
+
+    function getRelativeLuminance(r, g, b) {
+      const toLinear = (v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+    }
+
+    function getArtworkAverageLuminance(cacheKey) {
+      if (imageLuminanceCache.has(cacheKey)) {
+        return imageLuminanceCache.get(cacheKey);
+      }
+      const art = getArtworkCanvas(cacheKey);
+      let lum = 0.2;
+      try {
+        const sample = document.createElement('canvas');
+        const size = 24;
+        sample.width = size;
+        sample.height = size;
+        const sctx = sample.getContext('2d');
+        sctx.drawImage(art, 0, 0, size, size);
+        const data = sctx.getImageData(0, 0, size, size).data;
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        const count = size * size;
+        for (let i = 0; i < data.length; i += 4) {
+          rSum += data[i];
+          gSum += data[i + 1];
+          bSum += data[i + 2];
+        }
+        lum = getRelativeLuminance(rSum / count, gSum / count, bSum / count);
+      } catch (err) {
+        console.warn('Unable to sample artwork luminance:', err);
+      }
+      imageLuminanceCache.set(cacheKey, lum);
+      return lum;
+    }
+
+    function getAutoBorderColor(artKey) {
+      const theme = BACKGROUND_THEMES[selectedBgKey] || BACKGROUND_THEMES.midnight;
+      const bgRgb = parseHexToRgb(theme.boardBg);
+      const bgLum = getRelativeLuminance(bgRgb.r, bgRgb.g, bgRgb.b);
+      const imgLum = getArtworkAverageLuminance(artKey);
+
+      const contrastRatio = (l1, l2) => {
+        const bright = Math.max(l1, l2);
+        const dark = Math.min(l1, l2);
+        return (bright + 0.05) / (dark + 0.05);
+      };
+
+      const candidates = [
+        { color: 'rgba(255, 255, 255, 0.92)', lum: 1.0 },
+        { color: 'rgba(15, 23, 42, 0.92)', lum: getRelativeLuminance(15, 23, 42) }
+      ];
+
+      let best = candidates[0];
+      let bestScore = -1;
+      for (const cand of candidates) {
+        const cBg = contrastRatio(cand.lum, bgLum);
+        const cImg = contrastRatio(cand.lum, imgLum);
+        const score = Math.min(cBg, cImg) * 0.7 + ((cBg + cImg) / 2) * 0.3;
+        if (score > bestScore) {
+          bestScore = score;
+          best = cand;
+        }
+      }
+      return best.color;
+    }
+
+    function resolvePieceBorderColor(artKey, isDragging, isSelected) {
+      if (isDragging) return '#fbbf24';
+      const preset = BORDER_THEMES[selectedBorderKey];
+      if (preset && preset.color) return preset.color;
+      return getAutoBorderColor(artKey);
     }
 
     function getActivePuzzleEntry(baseKey = selectedImageKey) {
@@ -1517,10 +1633,10 @@
 
       const prevW = unitWidth;
       const prevH = unitHeight;
-      boardBaseWidth = baseW;
-      boardBaseHeight = baseH;
-      unitWidth = Math.max(12, baseW / Math.max(1, gridCols));
-      unitHeight = Math.max(12, baseH / Math.max(1, gridRows));
+      unitWidth = Math.max(12, Math.floor(baseW / Math.max(1, gridCols)));
+      unitHeight = Math.max(12, Math.floor(baseH / Math.max(1, gridRows)));
+      boardBaseWidth = unitWidth * gridCols;
+      boardBaseHeight = unitHeight * gridRows;
 
       return prevW !== unitWidth || prevH !== unitHeight;
     }
@@ -1547,6 +1663,7 @@
             ctx.drawImage(img, 0, 0, natW, natH);
             imageCache.set(cacheKey, canvas);
             imageAspectRatios.set(cacheKey, natW / Math.max(1, natH));
+            imageLuminanceCache.delete(cacheKey);
             resolve(canvas);
           };
           img.onerror = () => {
@@ -2083,22 +2200,21 @@
         el.style.transform = transformVal;
 
         const unitSet = new Set(p.units.map(u => cellKey(u.dx, u.dy)));
-        const canvasW = Math.max(1, Math.round(unitWidth));
-        const canvasH = Math.max(1, Math.round(unitHeight));
+        const canvasW = unitWidth;
+        const canvasH = unitHeight;
 
         let innerHTML = '';
         for (const u of p.units) {
-          const left = Math.round(u.dx * unitWidth);
-          const top = Math.round(u.dy * unitHeight);
-          const width = Math.max(1, Math.round((u.dx + 1) * unitWidth) - left);
-          const height = Math.max(1, Math.round((u.dy + 1) * unitHeight) - top);
-
-          const borderColor = isDragging ? '#fbbf24' : (isSelected ? '#f8fafc' : 'rgba(241, 245, 249, 0.88)');
-          const borderStyle = getUnitBorderStyle(u, unitSet, borderColor, 1);
+          const left = u.dx * unitWidth;
+          const top = u.dy * unitHeight;
+          const width = unitWidth;
+          const height = unitHeight;
 
           const uSrcX = u.srcX ?? p.srcX ?? 0;
           const uSrcY = u.srcY ?? p.srcY ?? 0;
           const activeArtKey = getActiveArtworkKey(p.imageKey ? p.imageKey : selectedImageKey);
+          const borderColor = resolvePieceBorderColor(activeArtKey, isDragging, isSelected);
+          const borderStyle = getUnitBorderStyle(u, unitSet, borderColor, 1);
           const pCols = Math.max(1, Number(p.gridCols) || gridCols);
           const pRows = Math.max(1, Number(p.gridRows) || gridRows);
 
@@ -2650,7 +2766,14 @@
     });
     bgSelect.addEventListener('change', (e) => {
       applyBackgroundTheme(e.target.value);
+      renderPieces();
       showToast(`BG: ${bgSelect.options[bgSelect.selectedIndex].text}`);
+    });
+    borderSelect.addEventListener('change', (e) => {
+      selectedBorderKey = BORDER_THEMES[e.target.value] ? e.target.value : 'auto';
+      renderPieces();
+      savePersistedState();
+      showToast(`Border: ${borderSelect.options[borderSelect.selectedIndex].text}`);
     });
     btnFlip.addEventListener('click', triggerPageTurnFlip);
     document.getElementById('btnReset').addEventListener('click', initDefaultPieces);
@@ -2677,6 +2800,7 @@
     gridSizeSelect.value = selectedGridSizeKey;
     imageSelect.value = selectedImageKey;
     bgSelect.value = selectedBgKey;
+    borderSelect.value = selectedBorderKey;
     applyBackgroundTheme(selectedBgKey);
     syncFlipButton();
     if (restored) {
