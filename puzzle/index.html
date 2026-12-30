@@ -1830,6 +1830,7 @@
 
         const colliding = pieces.filter(other => {
           if (settledPieceIds.has(other.id)) return false;
+          if (Array.isArray(other.units) && other.units.length >= 6) return false;
           const otherPos = simPos.get(other.id);
           return getPieceCells(other, otherPos.x, otherPos.y).some(c => anchorCells.has(cellKey(c.x, c.y)));
         });
