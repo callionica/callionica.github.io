@@ -696,11 +696,6 @@
       display: flex;
       justify-content: center;
     }
-    @media (min-width: 768px) {
-      .mobile-toast {
-        display: none;
-      }
-    }
     .mobile-toast-inner {
       background: rgba(15, 23, 42, 0.95);
       border: 1px solid rgba(251, 191, 36, 0.4);
@@ -2600,7 +2595,6 @@
 
       if (plan.length === 0) {
         collisionList.innerHTML = `<div class="collision-empty">No overlaps detected.</div>`;
-        mobileToastInner.classList.add('hidden');
       } else {
         collisionList.innerHTML = plan.map(m => `
           <div class="collision-item">
@@ -2613,9 +2607,6 @@
             </span>
           </div>
         `).join('');
-
-        mobileToastInner.textContent = plan.map(m => `${m.name}: ${m.dir.arrow}${m.dist}`).join('  •  ');
-        mobileToastInner.classList.remove('hidden');
       }
     }
 
