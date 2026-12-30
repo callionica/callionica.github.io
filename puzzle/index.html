@@ -2279,6 +2279,22 @@
       }
 
       if (hasDuplicateOccupiedCells(pieces)) {
+        for (const snap of snapshot) {
+          const p = pieces.find(item => item.id === snap.id);
+          if (p) {
+            p.x = snap.x;
+            p.y = snap.y;
+          }
+        }
+        showToast('Move cancelled — cell already occupied');
+        renderAll();
+        savePersistedState();
+        return;
+      }
+
+      // TODO - remove the code below
+
+      if (hasDuplicateOccupiedCells(pieces)) {
         const snapById = new Map(snapshot.map(s => [s.id, s]));
         const claimCellMap = new Map();
         for (const p of pieces) {
