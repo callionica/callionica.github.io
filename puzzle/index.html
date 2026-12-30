@@ -2237,11 +2237,10 @@
         piece.x = dragState.hoverX;
         piece.y = dragState.hoverY;
 
-        if (!dragState.plan || dragState.plan.length === 0) {
-          dragState.plan = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
-        }
+        // Drag is preview-only; always compute the authoritative automove plan on drop
+        const dropPlan = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
 
-        for (const m of dragState.plan) {
+        for (const m of dropPlan) {
           const target = pieces.find(p => p.id === m.pieceId);
           if (target) {
             target.x = m.toX;
@@ -2250,20 +2249,95 @@
         }
       }
 
+      const draggedId = dragState.pieceId;
       dragState = null;
 
       if (hasDuplicateOccupiedCells(pieces)) {
-        for (const snap of snapshot) {
-          const p = pieces.find(item => item.id === snap.id);
-          if (p) {
-            p.x = snap.x;
-            p.y = snap.y;
+        // Attempt to slide overlapping pieces (preferring displaced pieces) to the nearest free cell
+        const snapById = new Map(snapshot.map(s => [s.id, s]));
+        const claimCellMap = new Map();
+        for (const p of pieces) {
+          for (const c of getPieceCells(p)) {
+            const k = cellKey(c.x, c.y);
+            const list = claimCellMap.get(k) || [];
+            list.push(p.id);
+            claimCellMap.set(k, list);
           }
         }
-        showToast('Move cancelled — cell already occupied');
-        renderAll();
-        savePersistedState();
-        return;
+
+        const conflictedIds = new Set();
+        for (const ids of claimCellMap.values()) {
+          if (ids.length > 1) {
+            for (const id of ids) {
+              if (id !== draggedId) conflictedIds.add(id);
+            }
+          }
+        }
+        // If only the dragged piece collided with itself (shouldn't happen) or nothing else, include draggedId
+        if (conflictedIds.size === 0) {
+          for (const ids of claimCellMap.values()) {
+            if (ids.length > 1) {
+              for (const id of ids) conflictedIds.add(id);
+            }
+          }
+        }
+
+        const occupied = new Set();
+        for (const p of pieces) {
+          if (conflictedIds.has(p.id)) continue;
+          for (const c of getPieceCells(p)) {
+            occupied.add(cellKey(c.x, c.y));
+          }
+        }
+
+        const isFreeAt = (pieceObj, tx, ty) =>
+          getPieceCells(pieceObj, tx, ty).every(c => !occupied.has(cellKey(c.x, c.y)));
+
+        for (const id of conflictedIds) {
+          const p = pieces.find(item => item.id === id);
+          if (!p) continue;
+          const snap = snapById.get(id);
+
+          let placed = false;
+          if (snap && isFreeAt(p, snap.x, snap.y)) {
+            p.x = snap.x;
+            p.y = snap.y;
+            placed = true;
+          } else {
+            for (let r = 1; r <= 12 && !placed; r++) {
+              for (const dir of DIRECTIONS) {
+                const tx = p.x + dir.dx * r;
+                const ty = p.y + dir.dy * r;
+                if (isFreeAt(p, tx, ty)) {
+                  p.x = tx;
+                  p.y = ty;
+                  placed = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (placed) {
+            for (const c of getPieceCells(p)) {
+              occupied.add(cellKey(c.x, c.y));
+            }
+          }
+        }
+
+        if (hasDuplicateOccupiedCells(pieces)) {
+          for (const snap of snapshot) {
+            const p = pieces.find(item => item.id === snap.id);
+            if (p) {
+              p.x = snap.x;
+              p.y = snap.y;
+            }
+          }
+          showToast('Move cancelled — cell already occupied');
+          renderAll();
+          savePersistedState();
+          return;
+        }
       }
 
       const mergedCount = coalesceBoard();
@@ -2432,6 +2506,11 @@
       const pointerGridX = (e.clientX - boardRect.left) / unitWidth + gridBounds.minX;
       const pointerGridY = (e.clientY - boardRect.top) / unitHeight + gridBounds.minY;
 
+      const prevPointerGridX = dragState.pointerGridX;
+      const prevPointerGridY = dragState.pointerGridY;
+      const deltaCells = Math.hypot(pointerGridX - prevPointerGridX, pointerGridY - prevPointerGridY);
+      const isNearlyStationary = deltaCells < 0.06;
+
       dragState.pointerGridX = pointerGridX;
       dragState.pointerGridY = pointerGridY;
 
@@ -2449,20 +2528,24 @@
         draggedEl.style.transform = transformVal;
       }
 
-      if (newHoverX === dragState.hoverX && newHoverY === dragState.hoverY) {
-        return;
+      if (newHoverX !== dragState.hoverX || newHoverY !== dragState.hoverY) {
+        dragState.hoverX = newHoverX;
+        dragState.hoverY = newHoverY;
       }
 
-      dragState.hoverX = newHoverX;
-      dragState.hoverY = newHoverY;
-
-      if (dragPlanTimer) clearTimeout(dragPlanTimer);
-      dragPlanTimer = setTimeout(() => {
-        if (!dragState) return;
-        dragState.plan = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
-        applyPieceTransforms();
-        updateSidePanel();
-      }, 75);
+      // Only start the preview timer once the pointer has essentially stopped moving
+      if (dragPlanTimer) {
+        clearTimeout(dragPlanTimer);
+        dragPlanTimer = null;
+      }
+      if (isNearlyStationary) {
+        dragPlanTimer = setTimeout(() => {
+          if (!dragState) return;
+          dragState.plan = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
+          applyPieceTransforms();
+          updateSidePanel();
+        }, 160);
+      }
     }
 
     function rotateActivePiece() {
