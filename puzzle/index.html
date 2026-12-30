@@ -1803,10 +1803,11 @@
     }
 
     function computeAutomovePlan(movingPieceId, targetX, targetY) {
-      if (pieces.length <= 2) return [];
+      const invalidResult = { valid: false, moves: [] };
+      if (pieces.length <= 2) return { valid: true, moves: [] };
       const movingPiece = pieces.find(p => p.id === movingPieceId);
-      if (!movingPiece) return [];
-      if (targetX === movingPiece.x && targetY === movingPiece.y) return [];
+      if (!movingPiece) return { valid: true, moves: [] };
+      if (targetX === movingPiece.x && targetY === movingPiece.y) return { valid: true, moves: [] };
 
       const movingDestCells = new Set(
         getPieceCells(movingPiece, targetX, targetY).map(c => cellKey(c.x, c.y))
@@ -1947,7 +1948,42 @@
         }
       }
 
-      return Array.from(moves.values());
+      const plannedMoves = Array.from(moves.values());
+
+      // Validate: never emit a move for an immovable piece
+      for (const m of plannedMoves) {
+        const piece = pieces.find(p => p.id === m.pieceId);
+        if (!canAutomovePiece(piece)) {
+          console.warn('computeAutomovePlan invalid: attempted to move immovable piece', {
+            pieceId: m.pieceId,
+            name: m.name,
+            units: piece ? piece.units.length : 0
+          });
+          return invalidResult;
+        }
+      }
+
+      // Validate: never emit a plan that puts two units in the same cell
+      const occupiedCells = new Map();
+      for (const p of pieces) {
+        const move = moves.get(p.id);
+        const px = p.id === movingPieceId ? targetX : (move ? move.toX : p.x);
+        const py = p.id === movingPieceId ? targetY : (move ? move.toY : p.y);
+        for (const c of getPieceCells(p, px, py)) {
+          const k = cellKey(c.x, c.y);
+          if (occupiedCells.has(k)) {
+            console.warn('computeAutomovePlan invalid: duplicate occupied cell', {
+              cell: k,
+              firstPieceId: occupiedCells.get(k),
+              secondPieceId: p.id
+            });
+            return invalidResult;
+          }
+          occupiedCells.set(k, p.id);
+        }
+      }
+
+      return { valid: true, moves: plannedMoves };
     }
 
     function renderGrid() {
@@ -2264,12 +2300,18 @@
           }
         }
 
-        const dropPlan = computeAutomovePlan(draggedId, dropX, dropY);
+        const planResult = computeAutomovePlan(draggedId, dropX, dropY);
+        if (!planResult.valid) {
+          showToast('Move cancelled — invalid automove plan');
+          renderAll();
+          savePersistedState();
+          return;
+        }
 
         piece.x = dropX;
         piece.y = dropY;
 
-        for (const m of dropPlan) {
+        for (const m of planResult.moves) {
           const target = pieces.find(p => p.id === m.pieceId);
           if (target) {
             target.x = m.toX;
@@ -2290,100 +2332,6 @@
         renderAll();
         savePersistedState();
         return;
-      }
-
-      // TODO - remove the code below
-
-      if (hasDuplicateOccupiedCells(pieces)) {
-        const snapById = new Map(snapshot.map(s => [s.id, s]));
-        const claimCellMap = new Map();
-        for (const p of pieces) {
-          for (const c of getPieceCells(p)) {
-            const k = cellKey(c.x, c.y);
-            const list = claimCellMap.get(k) || [];
-            list.push(p.id);
-            claimCellMap.set(k, list);
-          }
-        }
-
-        const conflictedIds = new Set();
-        for (const ids of claimCellMap.values()) {
-          if (ids.length > 1) {
-            for (const id of ids) {
-              if (id !== draggedId) conflictedIds.add(id);
-            }
-          }
-        }
-        if (conflictedIds.size === 0) {
-          for (const ids of claimCellMap.values()) {
-            if (ids.length > 1) {
-              for (const id of ids) conflictedIds.add(id);
-            }
-          }
-        }
-
-        const orderedConflictedIds = Array.from(conflictedIds).sort((a, b) => {
-          const pa = pieces.find(item => item.id === a);
-          const pb = pieces.find(item => item.id === b);
-          return (canAutomovePiece(pa) ? 0 : 1) - (canAutomovePiece(pb) ? 0 : 1);
-        });
-
-        const occupied = new Set();
-        for (const p of pieces) {
-          if (conflictedIds.has(p.id)) continue;
-          for (const c of getPieceCells(p)) {
-            occupied.add(cellKey(c.x, c.y));
-          }
-        }
-
-        const isFreeAt = (pieceObj, tx, ty) =>
-          getPieceCells(pieceObj, tx, ty).every(c => !occupied.has(cellKey(c.x, c.y)));
-
-        for (const id of orderedConflictedIds) {
-          const p = pieces.find(item => item.id === id);
-          if (!p) continue;
-          const snap = snapById.get(id);
-
-          let placed = false;
-          if (snap && isFreeAt(p, snap.x, snap.y)) {
-            p.x = snap.x;
-            p.y = snap.y;
-            placed = true;
-          } else {
-            for (let r = 1; r <= 12 && !placed; r++) {
-              for (const dir of DIRECTIONS) {
-                const tx = p.x + dir.dx * r;
-                const ty = p.y + dir.dy * r;
-                if (isFreeAt(p, tx, ty)) {
-                  p.x = tx;
-                  p.y = ty;
-                  placed = true;
-                  break;
-                }
-              }
-            }
-          }
-
-          if (placed) {
-            for (const c of getPieceCells(p)) {
-              occupied.add(cellKey(c.x, c.y));
-            }
-          }
-        }
-
-        if (hasDuplicateOccupiedCells(pieces)) {
-          for (const snap of snapshot) {
-            const p = pieces.find(item => item.id === snap.id);
-            if (p) {
-              p.x = snap.x;
-              p.y = snap.y;
-            }
-          }
-          showToast('Move cancelled — cell already occupied');
-          renderAll();
-          savePersistedState();
-          return;
-        }
       }
 
       const mergedCount = coalesceBoard();
@@ -2586,7 +2534,8 @@
       if (isNearlyStationary) {
         dragPlanTimer = setTimeout(() => {
           if (!dragState) return;
-          dragState.plan = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
+          const planResult = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
+          dragState.plan = planResult.valid ? planResult.moves : [];
           applyPieceTransforms();
           updateSidePanel();
         }, 160);
@@ -2604,7 +2553,8 @@
       piece.units = rotated.map(u => ({ dx: u.dx - minDx, dy: u.dy - minDy }));
 
       if (dragState && dragState.pieceId === id) {
-        dragState.plan = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
+        const planResult = computeAutomovePlan(dragState.pieceId, dragState.hoverX, dragState.hoverY);
+        dragState.plan = planResult.valid ? planResult.moves : [];
       }
 
       updateBounds();
