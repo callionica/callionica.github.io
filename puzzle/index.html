@@ -16,6 +16,8 @@
       box-sizing: border-box;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-user-drag: none;
+      -webkit-touch-callout: none;
     }
 
     body {
@@ -39,6 +41,9 @@
       top: 0;
       left: 0;
       cursor: grab;
+      will-change: transform;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
       transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
     }
     .piece-layer:active {
@@ -47,6 +52,8 @@
     .piece-layer.dragging {
       transition: none !important;
       z-index: 50;
+      -webkit-transform: translateZ(0);
+      transform: translateZ(0);
       filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.55));
     }
 
@@ -1813,7 +1820,13 @@
         const isSelected = selectedPieceId === p.id;
         const movePlan = planById.get(p.id);
 
+        const wasDragging = el.classList.contains('dragging');
         el.classList.toggle('dragging', isDragging);
+        if (wasDragging !== isDragging) {
+          // Force WebKit/Safari to drop any cached drag/filter afterimage layer
+          el.style.webkitTransform = 'translateZ(0)';
+          void el.offsetHeight;
+        }
         el.style.transition = suppressPieceTransition ? 'none' : '';
 
         let px, py;
@@ -1828,7 +1841,9 @@
         }
         el.style.setProperty('--piece-x', `${px}px`);
         el.style.setProperty('--piece-y', `${py}px`);
-        el.style.transform = `translate(${px}px, ${py}px)`;
+        const transformVal = `translate3d(${px}px, ${py}px, 0)`;
+        el.style.webkitTransform = transformVal;
+        el.style.transform = transformVal;
 
         const unitSet = new Set(p.units.map(u => cellKey(u.dx, u.dy)));
 
@@ -2230,9 +2245,11 @@
       if (draggedEl) {
         const px = (pointerGridX - dragState.grabOffsetX - gridBounds.minX) * CELL_SIZE;
         const py = (pointerGridY - dragState.grabOffsetY - gridBounds.minY) * CELL_SIZE;
+        const transformVal = `translate3d(${px}px, ${py}px, 0)`;
         draggedEl.style.setProperty('--piece-x', `${px}px`);
         draggedEl.style.setProperty('--piece-y', `${py}px`);
-        draggedEl.style.transform = `translate(${px}px, ${py}px)`;
+        draggedEl.style.webkitTransform = transformVal;
+        draggedEl.style.transform = transformVal;
       }
 
       if (newHoverX === dragState.hoverX && newHoverY === dragState.hoverY) {
