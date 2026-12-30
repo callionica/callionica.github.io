@@ -973,6 +973,7 @@
     let isFlipped = false;
     let isFlipAnimating = false;
     let puzzleSolved = false;
+    let suppressPieceTransition = false;
     const imageCache = new Map();
 
     const FLIP_IMAGE_PAIRS = {
@@ -1011,6 +1012,18 @@
 
     function getPieceCells(piece, px = piece.x, py = piece.y) {
       return piece.units.map(u => ({ x: px + u.dx, y: py + u.dy }));
+    }
+
+    function hasDuplicateOccupiedCells(pieceList = pieces) {
+      const seen = new Set();
+      for (const p of pieceList) {
+        for (const c of getPieceCells(p)) {
+          const key = cellKey(c.x, c.y);
+          if (seen.has(key)) return true;
+          seen.add(key);
+        }
+      }
+      return false;
     }
 
     function getPieceCentroid(piece, px = piece.x, py = piece.y) {
@@ -1597,6 +1610,7 @@
     }
 
     function computeAutomovePlan(movingPieceId, targetX, targetY) {
+      if (pieces.length <= 2) return [];
       const movingPiece = pieces.find(p => p.id === movingPieceId);
       if (!movingPiece) return [];
       if (targetX === movingPiece.x && targetY === movingPiece.y) return [];
@@ -1800,6 +1814,7 @@
         const movePlan = planById.get(p.id);
 
         el.classList.toggle('dragging', isDragging);
+        el.style.transition = suppressPieceTransition ? 'none' : '';
 
         let px, py;
         if (isDragging) {
@@ -2005,6 +2020,8 @@
       }
 
       const piece = pieces.find(p => p.id === dragState.pieceId);
+      const snapshot = pieces.map(p => ({ id: p.id, x: p.x, y: p.y }));
+
       if (piece) {
         piece.x = dragState.hoverX;
         piece.y = dragState.hoverY;
@@ -2024,6 +2041,20 @@
 
       dragState = null;
 
+      if (hasDuplicateOccupiedCells(pieces)) {
+        for (const snap of snapshot) {
+          const p = pieces.find(item => item.id === snap.id);
+          if (p) {
+            p.x = snap.x;
+            p.y = snap.y;
+          }
+        }
+        showToast('Move cancelled — cell already occupied');
+        renderAll();
+        savePersistedState();
+        return;
+      }
+
       const mergedCount = coalesceBoard();
       if (mergedCount > 0) {
         playCoalesceNote();
@@ -2033,7 +2064,16 @@
       const prevBounds = { ...gridBounds };
       preserveScreenSpaceOnBoundsChange(prevBounds, () => {
         updateBounds();
+        suppressPieceTransition = mergedCount > 0;
         renderAll();
+        if (suppressPieceTransition) {
+          requestAnimationFrame(() => {
+            suppressPieceTransition = false;
+            for (const el of piecesLayer.querySelectorAll('.piece-layer')) {
+              el.style.transition = '';
+            }
+          });
+        }
       });
       checkGameComplete();
       savePersistedState();
