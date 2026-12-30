@@ -986,6 +986,8 @@
     let nextPieceId = 1;
     let selectedPieceId = null;
     let gridBounds = { minX: 0, maxX: 9, minY: 0, maxY: 9 };
+    let unitWidth = CELL_SIZE;
+    let unitHeight = CELL_SIZE;
     let dragState = null;
     let dragPlanTimer = null;
     let audioCtx = null;
@@ -996,6 +998,7 @@
     let puzzleSolved = false;
     let suppressPieceTransition = false;
     const imageCache = new Map();
+    const imageAspectRatios = new Map();
     const externalImageLoads = new Map();
     let puzzleCatalog = [];
     let usingExternalCatalog = false;
@@ -1446,13 +1449,35 @@
 
     function getArtworkCanvas(key = selectedImageKey) {
       if (!imageCache.has(key)) {
-        imageCache.set(key, createArtworkCanvas(key));
+        const canvas = createArtworkCanvas(key);
+        imageCache.set(key, canvas);
+        imageAspectRatios.set(key, canvas.width / Math.max(1, canvas.height));
       }
       return imageCache.get(key);
     }
 
     function getActivePuzzleEntry(baseKey = selectedImageKey) {
       return puzzleCatalog.find(item => item.key === baseKey) || null;
+    }
+
+    function syncUnitDimensionsFromArtwork(cacheKey) {
+      const ratio = imageAspectRatios.get(cacheKey);
+      if (!ratio || !Number.isFinite(ratio) || ratio <= 0) {
+        unitWidth = CELL_SIZE;
+        unitHeight = CELL_SIZE;
+        return false;
+      }
+
+      const prevW = unitWidth;
+      const prevH = unitHeight;
+      if (ratio >= 1) {
+        unitWidth = CELL_SIZE;
+        unitHeight = Math.max(16, Math.round(CELL_SIZE / ratio));
+      } else {
+        unitHeight = CELL_SIZE;
+        unitWidth = Math.max(16, Math.round(CELL_SIZE * ratio));
+      }
+      return prevW !== unitWidth || prevH !== unitHeight;
     }
 
     function loadExternalImageCanvas(url, cacheKey) {
@@ -1462,19 +1487,22 @@
       // Seed with a placeholder canvas until the external image finishes loading.
       const placeholder = createArtworkCanvas(selectedImageKey);
       imageCache.set(cacheKey, placeholder);
+      imageAspectRatios.set(cacheKey, placeholder.width / Math.max(1, placeholder.height));
 
       if (!externalImageLoads.has(url)) {
         const promise = new Promise((resolve) => {
           const img = new Image();
           img.crossOrigin = 'anonymous';
           img.onload = () => {
+            const natW = img.naturalWidth || img.width || 1024;
+            const natH = img.naturalHeight || img.height || 1024;
             const canvas = document.createElement('canvas');
-            const size = 1024;
-            canvas.width = size;
-            canvas.height = size;
+            canvas.width = natW;
+            canvas.height = natH;
             const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, size, size);
+            ctx.drawImage(img, 0, 0, natW, natH);
             imageCache.set(cacheKey, canvas);
+            imageAspectRatios.set(cacheKey, natW / Math.max(1, natH));
             resolve(canvas);
           };
           img.onerror = () => {
@@ -1483,7 +1511,12 @@
           img.src = url;
         }).then(() => {
           externalImageLoads.delete(url);
-          renderPieces();
+          const changed = syncUnitDimensionsFromArtwork(getActiveArtworkKey(selectedImageKey));
+          if (changed) {
+            renderAll();
+          } else {
+            renderPieces();
+          }
         });
         externalImageLoads.set(url, promise);
       }
@@ -1854,8 +1887,8 @@
     function renderGrid() {
       const cols = gridBounds.maxX - gridBounds.minX + 1;
       const rows = gridBounds.maxY - gridBounds.minY + 1;
-      const boardW = cols * CELL_SIZE;
-      const boardH = rows * CELL_SIZE;
+      const boardW = cols * unitWidth;
+      const boardH = rows * unitHeight;
 
       gridBoard.style.width = `${boardW}px`;
       gridBoard.style.height = `${boardH}px`;
@@ -1928,15 +1961,16 @@
         }
         el.style.transition = suppressPieceTransition ? 'none' : '';
 
+        // Smoothly glide displaced pieces straight to their final destinations while dragging
         let px, py;
         if (isDragging) {
-          px = (dragState.pointerGridX - dragState.grabOffsetX - gridBounds.minX) * CELL_SIZE;
-          py = (dragState.pointerGridY - dragState.grabOffsetY - gridBounds.minY) * CELL_SIZE;
+          px = (dragState.pointerGridX - dragState.grabOffsetX - gridBounds.minX) * unitWidth;
+          py = (dragState.pointerGridY - dragState.grabOffsetY - gridBounds.minY) * unitHeight;
         } else {
           const renderX = movePlan ? movePlan.toX : p.x;
           const renderY = movePlan ? movePlan.toY : p.y;
-          px = (renderX - gridBounds.minX) * CELL_SIZE;
-          py = (renderY - gridBounds.minY) * CELL_SIZE;
+          px = (renderX - gridBounds.minX) * unitWidth;
+          py = (renderY - gridBounds.minY) * unitHeight;
         }
         el.style.setProperty('--piece-x', `${px}px`);
         el.style.setProperty('--piece-y', `${py}px`);
@@ -1948,9 +1982,8 @@
 
         let innerHTML = '';
         for (const u of p.units) {
-          const left = u.dx * CELL_SIZE;
-          const top = u.dy * CELL_SIZE;
-          const size = CELL_SIZE;
+          const left = u.dx * unitWidth;
+          const top = u.dy * unitHeight;
           const borderColor = isDragging ? '#fbbf24' : (isSelected ? '#f8fafc' : 'rgba(241, 245, 249, 0.88)');
           const borderStyle = getUnitBorderStyle(u, unitSet, borderColor, 1);
 
@@ -1964,8 +1997,8 @@
                  data-src-y="${uSrcY}"
                  data-grid-span="${p.gridSpan ?? minGridSize}"
                  data-image-key="${activeArtKey}"
-                 style="left:${left}px; top:${top}px; width:${size}px; height:${size}px; background:${p.color}; border-radius:0; ${borderStyle} overflow:hidden;">
-              <canvas class="piece-unit-canvas" width="${size}" height="${size}"></canvas>
+                 style="left:${left}px; top:${top}px; width:${unitWidth}px; height:${unitHeight}px; background:${p.color}; border-radius:0; ${borderStyle} overflow:hidden;">
+              <canvas class="piece-unit-canvas" width="${unitWidth}" height="${unitHeight}"></canvas>
             </div>
           `;
         }
@@ -2196,8 +2229,8 @@
     function renderHoverPreview() {
       const cols = gridBounds.maxX - gridBounds.minX + 1;
       const rows = gridBounds.maxY - gridBounds.minY + 1;
-      ghostSvg.setAttribute('width', cols * CELL_SIZE);
-      ghostSvg.setAttribute('height', rows * CELL_SIZE);
+      ghostSvg.setAttribute('width', cols * unitWidth);
+      ghostSvg.setAttribute('height', rows * unitHeight);
 
       ghostSvg.innerHTML = '';
       previewBadgesLayer.innerHTML = '';
@@ -2253,6 +2286,7 @@
     }
 
     function renderAll() {
+      syncUnitDimensionsFromArtwork(getActiveArtworkKey(selectedImageKey));
       renderGrid();
       renderPieces();
       renderHoverPreview();
@@ -2275,14 +2309,14 @@
         const isDragging = dragState && dragState.pieceId === p.id;
         let px, py;
         if (isDragging) {
-          px = (dragState.pointerGridX - dragState.grabOffsetX - gridBounds.minX) * CELL_SIZE;
-          py = (dragState.pointerGridY - dragState.grabOffsetY - gridBounds.minY) * CELL_SIZE;
+          px = (dragState.pointerGridX - dragState.grabOffsetX - gridBounds.minX) * unitWidth;
+          py = (dragState.pointerGridY - dragState.grabOffsetY - gridBounds.minY) * unitHeight;
         } else {
           const movePlan = planById.get(p.id);
           const renderX = movePlan ? movePlan.toX : p.x;
           const renderY = movePlan ? movePlan.toY : p.y;
-          px = (renderX - gridBounds.minX) * CELL_SIZE;
-          py = (renderY - gridBounds.minY) * CELL_SIZE;
+          px = (renderX - gridBounds.minX) * unitWidth;
+          py = (renderY - gridBounds.minY) * unitHeight;
         }
         el.style.setProperty('--piece-x', `${px}px`);
         el.style.setProperty('--piece-y', `${py}px`);
@@ -2301,8 +2335,8 @@
       selectedPieceId = pieceId;
 
       const boardRect = gridBoard.getBoundingClientRect();
-      const pointerGridX = (e.clientX - boardRect.left) / CELL_SIZE + gridBounds.minX;
-      const pointerGridY = (e.clientY - boardRect.top) / CELL_SIZE + gridBounds.minY;
+      const pointerGridX = (e.clientX - boardRect.left) / unitWidth + gridBounds.minX;
+      const pointerGridY = (e.clientY - boardRect.top) / unitHeight + gridBounds.minY;
 
       dragState = {
         pieceId,
@@ -2331,8 +2365,8 @@
       if (!dragState || e.pointerId !== dragState.pointerId) return;
 
       const boardRect = gridBoard.getBoundingClientRect();
-      const pointerGridX = (e.clientX - boardRect.left) / CELL_SIZE + gridBounds.minX;
-      const pointerGridY = (e.clientY - boardRect.top) / CELL_SIZE + gridBounds.minY;
+      const pointerGridX = (e.clientX - boardRect.left) / unitWidth + gridBounds.minX;
+      const pointerGridY = (e.clientY - boardRect.top) / unitHeight + gridBounds.minY;
 
       dragState.pointerGridX = pointerGridX;
       dragState.pointerGridY = pointerGridY;
@@ -2342,8 +2376,8 @@
 
       const draggedEl = piecesLayer.querySelector(`[data-piece-id="${dragState.pieceId}"]`);
       if (draggedEl) {
-        const px = (pointerGridX - dragState.grabOffsetX - gridBounds.minX) * CELL_SIZE;
-        const py = (pointerGridY - dragState.grabOffsetY - gridBounds.minY) * CELL_SIZE;
+        const px = (pointerGridX - dragState.grabOffsetX - gridBounds.minX) * unitWidth;
+        const py = (pointerGridY - dragState.grabOffsetY - gridBounds.minY) * unitHeight;
         const transformVal = `translate3d(${px}px, ${py}px, 0)`;
         draggedEl.style.setProperty('--piece-x', `${px}px`);
         draggedEl.style.setProperty('--piece-y', `${py}px`);
