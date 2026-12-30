@@ -1773,7 +1773,7 @@
 
       for (let linesPerRow = 1; linesPerRow <= 6 && !fitted; linesPerRow++) {
         const slotHeight = rowHeight / linesPerRow;
-        const maxFontForSlot = Math.max(minFontSize, Math.floor(slotHeight * 0.72));
+        const maxFontForSlot = Math.max(minFontSize, Math.floor(slotHeight * 0.68));
         for (let fontSize = maxFontForSlot; fontSize >= minFontSize; fontSize--) {
           ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
           const lines = wrapCanvasText(ctx, text, contentWidth);
@@ -1796,7 +1796,9 @@
 
       const slotHeight = rowHeight / chosenLinesPerRow;
       const totalSlots = safeRows * chosenLinesPerRow;
-      const startSlot = Math.max(0, Math.floor((totalSlots - chosenLines.length) / 2));
+      const rowsNeeded = Math.ceil(chosenLines.length / chosenLinesPerRow);
+      const startRow = Math.max(0, Math.floor((safeRows - rowsNeeded) / 2));
+      const startSlot = startRow * chosenLinesPerRow;
 
       ctx.fillStyle = '#2d241b';
       ctx.textAlign = 'left';
