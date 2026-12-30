@@ -1730,15 +1730,17 @@
     }
 
     // Render a pleasing editorial parchment-style back card canvas for text entries
-    function createTextBackCanvas(title, text, cacheKey, width = 1024, height = 1024) {
+    function createTextBackCanvas(title, text, cacheKey, width = 1024, height = 1024, rows = gridRows) {
+      const safeRows = Math.max(1, Number(rows) || 1);
       const existing = imageCache.get(cacheKey);
-      if (existing && existing.width === width && existing.height === height) {
+      if (existing && existing.width === width && existing.height === height && existing.datasetRows === safeRows) {
         return existing;
       }
 
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
+      canvas.datasetRows = safeRows;
       const ctx = canvas.getContext('2d');
 
       // Warm parchment background gradient
@@ -1756,41 +1758,56 @@
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
 
-      // Margins only (no title or border lines) so the text can be larger
-      const padX = Math.round(width * 0.07);
-      const padY = Math.round(height * 0.07);
+      // Horizontal margin only; vertical positioning snaps to grid rows
+      const padX = Math.round(width * 0.05);
       const contentX = padX;
       const contentWidth = Math.max(120, width - padX * 2);
-      const bodyTop = padY;
-      const bodyBottom = height - padY;
-      const maxBodyHeight = Math.max(120, bodyBottom - bodyTop);
+      const rowHeight = height / safeRows;
 
-      // Auto-fit body text to fill the card comfortably
-      let fontSize = Math.round(Math.min(width, height) * 0.052);
-      const minFontSize = 14;
-      let lines = [];
-      let lineHeight = fontSize * 1.42;
+      // Try to fit all text inside `safeRows` with 1 line per row (or `linesPerRow` lines per row if needed)
+      let chosenFontSize = 14;
+      let chosenLines = [];
+      let chosenLinesPerRow = 1;
+      const minFontSize = 10;
+      let fitted = false;
 
-      while (fontSize >= minFontSize) {
-        ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
-        lines = wrapCanvasText(ctx, text, contentWidth);
-        lineHeight = fontSize * 1.42;
-        if (lines.length * lineHeight <= maxBodyHeight) break;
-        fontSize -= 1;
+      for (let linesPerRow = 1; linesPerRow <= 6 && !fitted; linesPerRow++) {
+        const slotHeight = rowHeight / linesPerRow;
+        const maxFontForSlot = Math.max(minFontSize, Math.floor(slotHeight * 0.72));
+        for (let fontSize = maxFontForSlot; fontSize >= minFontSize; fontSize--) {
+          ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
+          const lines = wrapCanvasText(ctx, text, contentWidth);
+          if (lines.length <= safeRows * linesPerRow) {
+            chosenFontSize = fontSize;
+            chosenLines = lines;
+            chosenLinesPerRow = linesPerRow;
+            fitted = true;
+            break;
+          }
+        }
       }
 
-      // Vertically center the wrapped paragraph inside the card
-      const totalTextHeight = lines.length * lineHeight;
-      let lineY = bodyTop + (maxBodyHeight - totalTextHeight) / 2 + lineHeight / 2;
+      if (!fitted) {
+        chosenLinesPerRow = 6;
+        chosenFontSize = minFontSize;
+        ctx.font = `400 ${chosenFontSize}px Georgia, "Times New Roman", serif`;
+        chosenLines = wrapCanvasText(ctx, text, contentWidth);
+      }
+
+      const slotHeight = rowHeight / chosenLinesPerRow;
+      const totalSlots = safeRows * chosenLinesPerRow;
+      const startSlot = Math.max(0, Math.floor((totalSlots - chosenLines.length) / 2));
 
       ctx.fillStyle = '#2d241b';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
+      ctx.font = `400 ${chosenFontSize}px Georgia, "Times New Roman", serif`;
 
-      for (const line of lines) {
-        ctx.fillText(line, contentX, lineY);
-        lineY += lineHeight;
+      for (let i = 0; i < chosenLines.length; i++) {
+        const slotIdx = startSlot + i;
+        if (slotIdx >= totalSlots) break;
+        const lineY = (slotIdx + 0.5) * slotHeight;
+        ctx.fillText(chosenLines[i], contentX, lineY);
       }
 
       imageCache.set(cacheKey, canvas);
@@ -1883,8 +1900,8 @@
           const frontCanvas = loadExternalImageCanvas(entry.front, frontCacheKey);
           const width = (frontCanvas && frontCanvas.width) ? frontCanvas.width : 1024;
           const height = (frontCanvas && frontCanvas.height) ? frontCanvas.height : 1024;
-          const cacheKey = `ext_${entry.key}_back_text`;
-          createTextBackCanvas(entry.name, entry.backText, cacheKey, width, height);
+          const cacheKey = `ext_${entry.key}_back_text_${gridRows}`;
+          createTextBackCanvas(entry.name, entry.backText, cacheKey, width, height, gridRows);
           return cacheKey;
         }
         const url = isFlipped ? entry.back : entry.front;
