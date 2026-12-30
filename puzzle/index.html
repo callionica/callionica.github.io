@@ -910,7 +910,9 @@
         "name": "Greylag Goose",
         "description": "A goose",
         "front": "./greylag-goose.jpg",
-        "back": "./greylag-goose.jpg"
+        "back": {
+          "text": "The greylag goose (Anser anser) is the largest, bulkiest wild goose native to the UK, Europe, and temperate Asia. Its range stretches from Iceland and Europe across Russia to northeastern China, with northern flocks wintering south to North Africa, Iran, northern India, and southeastern China. In Britain, native Scottish birds and Icelandic winter visitors join widespread re-established feral flocks. It favours wetlands, lakes, reservoirs, estuaries, moorland, parks, and lowland farmland. Easily recognised by pale grey-brown plumage, darker barred wings, a white underside and tail base, a chunky orange bill, and pink legs, it reaches 76–89 cm long and weighs 2.9–3.7 kg. Mostly herbivorous, it grazes grasses, roots, shoots, and spilled grain, giving loud farmyard-style honks. Long-term pairs nest among reeds or on islands, incubating 5–7 eggs for 27–28 days. Amber-listed in the UK, it is the wild ancestor of most domestic geese, domesticated in Egypt by 1360 BCE."
+        }
       }
     ]
   }
@@ -1706,6 +1708,126 @@
       return placeholder;
     }
 
+    // Wrap text into lines that fit within maxWidth on the given 2D canvas context
+    function wrapCanvasText(ctx, text, maxWidth) {
+      const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+      const lines = [];
+      let currentLine = '';
+
+      for (const word of words) {
+        const testLine = currentLine ? `${currentLine} ${word}` : word;
+        if (ctx.measureText(testLine).width <= maxWidth) {
+          currentLine = testLine;
+        } else {
+          if (currentLine) lines.push(currentLine);
+          currentLine = word;
+        }
+      }
+      if (currentLine) lines.push(currentLine);
+      return lines;
+    }
+
+    // Render a pleasing editorial parchment-style back card canvas for text entries
+    function createTextBackCanvas(title, text, cacheKey, width = 1024, height = 1024) {
+      if (imageCache.has(cacheKey)) {
+        return imageCache.get(cacheKey);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      // Warm parchment background gradient
+      const bg = ctx.createLinearGradient(0, 0, width, height);
+      bg.addColorStop(0, '#f7f2e7');
+      bg.addColorStop(0.55, '#efe6d5');
+      bg.addColorStop(1, '#e4d6be');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
+
+      // Subtle radial glow
+      const glow = ctx.createRadialGradient(width * 0.5, height * 0.42, width * 0.05, width * 0.5, height * 0.5, width * 0.7);
+      glow.addColorStop(0, 'rgba(255, 252, 245, 0.75)');
+      glow.addColorStop(1, 'rgba(180, 152, 112, 0.08)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, width, height);
+
+      // Double editorial border frame
+      const outerPad = Math.round(Math.min(width, height) * 0.055);
+      const innerPad = outerPad + 14;
+      ctx.strokeStyle = 'rgba(120, 94, 62, 0.42)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(outerPad, outerPad, width - outerPad * 2, height - outerPad * 2);
+
+      ctx.strokeStyle = 'rgba(120, 94, 62, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(innerPad, innerPad, width - innerPad * 2, height - innerPad * 2);
+
+      const contentX = innerPad + Math.round(width * 0.065);
+      const contentWidth = width - contentX * 2;
+
+      // Header title
+      let cursorY = innerPad + Math.round(height * 0.11);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#3e2e1e';
+      ctx.font = `600 ${Math.round(Math.min(width, height) * 0.044)}px Georgia, "Times New Roman", serif`;
+      ctx.fillText(title || 'Field Notes', width / 2, cursorY);
+
+      // Ornamental divider rule
+      cursorY += Math.round(height * 0.045);
+      const ruleHalf = Math.min(180, contentWidth * 0.26);
+      ctx.strokeStyle = 'rgba(146, 112, 68, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(width / 2 - ruleHalf, cursorY);
+      ctx.lineTo(width / 2 + ruleHalf, cursorY);
+      ctx.stroke();
+
+      ctx.fillStyle = '#927044';
+      ctx.beginPath();
+      ctx.arc(width / 2, cursorY, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Auto-fit body text to fill the card comfortably
+      const bodyTop = cursorY + Math.round(height * 0.055);
+      const bodyBottom = height - innerPad - Math.round(height * 0.065);
+      const maxBodyHeight = Math.max(120, bodyBottom - bodyTop);
+
+      let fontSize = Math.round(Math.min(width, height) * 0.032);
+      const minFontSize = 15;
+      let lines = [];
+      let lineHeight = fontSize * 1.48;
+
+      while (fontSize >= minFontSize) {
+        ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
+        lines = wrapCanvasText(ctx, text, contentWidth);
+        lineHeight = fontSize * 1.5;
+        if (lines.length * lineHeight <= maxBodyHeight) break;
+        fontSize -= 1;
+      }
+
+      // Vertically center the wrapped paragraph inside the body area
+      const totalTextHeight = lines.length * lineHeight;
+      let lineY = bodyTop + (maxBodyHeight - totalTextHeight) / 2 + lineHeight / 2;
+
+      ctx.fillStyle = '#2d241b';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
+
+      for (const line of lines) {
+        ctx.fillText(line, contentX, lineY);
+        lineY += lineHeight;
+      }
+
+      imageCache.set(cacheKey, canvas);
+      imageAspectRatios.set(cacheKey, width / Math.max(1, height));
+      imageLuminanceCache.delete(cacheKey);
+      return canvas;
+    }
+
     function loadPuzzleCatalogFromJson() {
       const fallback = BUILTIN_PUZZLE_OPTIONS.map(item => ({ ...item, isExternal: false }));
       if (document.documentElement.dataset.isFramed === 'true') {
@@ -1733,16 +1855,21 @@
           .map((entry, idx) => {
             if (!entry || typeof entry !== 'object') return null;
             const front = typeof entry.front === 'string' ? entry.front.trim() : '';
-            const back = typeof entry.back === 'string' ? entry.back.trim() : '';
-            if (!front && !back) return null;
+            const rawBack = entry.back;
+            const backText = (rawBack && typeof rawBack === 'object' && typeof rawBack.text === 'string')
+              ? rawBack.text.trim()
+              : '';
+            const backUrl = typeof rawBack === 'string' ? rawBack.trim() : '';
+            if (!front && !backUrl && !backText) return null;
             const name = (typeof entry.name === 'string' && entry.name.trim()) ? entry.name.trim() : `Puzzle ${idx + 1}`;
             const description = typeof entry.description === 'string' ? entry.description.trim() : '';
             return {
               key: `json_${idx}`,
               name,
               description,
-              front: front || back,
-              back: back || front,
+              front: front || backUrl,
+              back: backUrl || front,
+              backText,
               isExternal: true
             };
           })
@@ -1780,6 +1907,11 @@
     function getActiveArtworkKey(baseKey = selectedImageKey) {
       const entry = getActivePuzzleEntry(baseKey);
       if (entry && entry.isExternal) {
+        if (isFlipped && entry.backText) {
+          const cacheKey = `ext_${entry.key}_back_text`;
+          createTextBackCanvas(entry.name, entry.backText, cacheKey);
+          return cacheKey;
+        }
         const url = isFlipped ? entry.back : entry.front;
         const cacheKey = `ext_${entry.key}_${isFlipped ? 'back' : 'front'}`;
         loadExternalImageCanvas(url, cacheKey);
