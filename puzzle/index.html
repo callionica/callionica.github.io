@@ -770,9 +770,11 @@
 
       <label class="size-control" for="gridSizeSelect">
         <span>Size</span>
-        <select id="gridSizeSelect" class="size-select font-mono-tech" aria-label="Minimum grid size">
+        <select id="gridSizeSelect" class="size-select font-mono-tech" aria-label="Grid size">
           <option value="4">4 × 4</option>
           <option value="8">8 × 8</option>
+          <option value="12x16">12 × 16</option>
+          <option value="16x12">16 × 12</option>
           <option value="16">16 × 16</option>
         </select>
       </label>
@@ -844,7 +846,7 @@
             <div class="bound-chip"><span>Y:</span> <span id="boundY">0 .. 9</span></div>
           </div>
           <p id="boundsNote" class="card-note">
-            Min size <strong class="font-mono-tech">16×16</strong>. Expands and shrinks with a <strong class="font-mono-tech">2-cell</strong> padding margin around pieces.
+            Base size <strong class="font-mono-tech">16×16</strong>. Expands and shrinks with a <strong class="font-mono-tech">2-cell</strong> padding margin around pieces.
           </p>
         </div>
 
@@ -901,8 +903,17 @@
 
   <script>
     const CELL_SIZE = 52;
-    const ALLOWED_GRID_SIZES = [4, 8, 16];
+    const GRID_SIZE_PRESETS = {
+      '4': { cols: 4, rows: 4, label: '4×4' },
+      '8': { cols: 8, rows: 8, label: '8×8' },
+      '12x16': { cols: 12, rows: 16, label: '12×16' },
+      '16x12': { cols: 16, rows: 12, label: '16×12' },
+      '16': { cols: 16, rows: 16, label: '16×16' }
+    };
     const STORAGE_KEY = 'infinite_peace_automove_state_v1';
+    let selectedGridSizeKey = '16';
+    let gridCols = 16;
+    let gridRows = 16;
     let minGridSize = 16;
     const PADDING_MARGIN = 2;
 
@@ -1039,6 +1050,16 @@
     const collisionList = document.getElementById('collisionList');
     const mobileToastInner = document.getElementById('mobileToastInner');
 
+    function applyGridSizePreset(key) {
+      const preset = GRID_SIZE_PRESETS[key];
+      if (!preset) return false;
+      selectedGridSizeKey = key;
+      gridCols = preset.cols;
+      gridRows = preset.rows;
+      minGridSize = Math.max(gridCols, gridRows);
+      return true;
+    }
+
     function cellKey(x, y) {
       return `${x},${y}`;
     }
@@ -1062,6 +1083,9 @@
     function savePersistedState() {
       try {
         const payload = {
+          selectedGridSizeKey,
+          gridCols,
+          gridRows,
           minGridSize,
           selectedImageKey,
           selectedBgKey,
@@ -1084,8 +1108,10 @@
         const data = JSON.parse(raw);
         if (!data || !Array.isArray(data.pieces) || data.pieces.length === 0) return false;
 
-        if (ALLOWED_GRID_SIZES.includes(Number(data.minGridSize))) {
-          minGridSize = Number(data.minGridSize);
+        if (typeof data.selectedGridSizeKey === 'string' && GRID_SIZE_PRESETS[data.selectedGridSizeKey]) {
+          applyGridSizePreset(data.selectedGridSizeKey);
+        } else if (GRID_SIZE_PRESETS[String(Number(data.minGridSize))]) {
+          applyGridSizePreset(String(Number(data.minGridSize)));
         }
         if (typeof data.selectedImageKey === 'string') {
           const isValidBuiltin = Boolean(FLIP_IMAGE_PAIRS[data.selectedImageKey]);
@@ -1118,7 +1144,9 @@
             : [{ dx: 0, dy: 0, srcX: Number(p.srcX) || 0, srcY: Number(p.srcY) || 0 }],
           srcX: p.srcX !== undefined ? Number(p.srcX) : undefined,
           srcY: p.srcY !== undefined ? Number(p.srcY) : undefined,
-          gridSpan: Math.max(1, Number(p.gridSpan) || minGridSize),
+          gridSpan: Math.max(1, Number(p.gridSpan) || Math.max(gridCols, gridRows)),
+          gridCols: Math.max(1, Number(p.gridCols) || gridCols),
+          gridRows: Math.max(1, Number(p.gridRows) || gridRows),
           imageKey: typeof p.imageKey === 'string' ? p.imageKey : selectedImageKey
         }));
 
@@ -1484,7 +1512,6 @@
       if (imageCache.has(cacheKey)) {
         return imageCache.get(cacheKey);
       }
-      // Seed with a placeholder canvas until the external image finishes loading.
       const placeholder = createArtworkCanvas(selectedImageKey);
       imageCache.set(cacheKey, placeholder);
       imageAspectRatios.set(cacheKey, placeholder.width / Math.max(1, placeholder.height));
@@ -1652,15 +1679,16 @@
             const canvas = unitEl.querySelector('canvas');
             if (!canvas) return;
             const ctx = canvas.getContext('2d');
-            const artKey = getActiveArtworkKey(p.imageKey ?? selectedImageKey);
+            const artKey = getActiveArtworkKey(p.imageKey ? p.imageKey : selectedImageKey);
             const art = getArtworkCanvas(artKey);
-            const span = Math.max(1, Number(p.gridSpan) || minGridSize);
+            const spanX = Math.max(1, Number(p.gridCols) || gridCols);
+            const spanY = Math.max(1, Number(p.gridRows) || gridRows);
             const srcX = Number(u.srcX ?? p.srcX ?? 0);
             const srcY = Number(u.srcY ?? p.srcY ?? 0);
-            const sx = srcX * (art.width / span);
-            const sy = srcY * (art.height / span);
-            const sw = art.width / span;
-            const sh = art.height / span;
+            const sw = art.width / spanX;
+            const sh = art.height / spanY;
+            const sx = srcX * sw;
+            const sy = srcY * sh;
             unitEl.dataset.imageKey = artKey;
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(art, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
@@ -1694,10 +1722,9 @@
       nextPieceId = 1;
       puzzleSolved = false;
 
-      const boardSize = minGridSize;
       const slots = [];
-      for (let y = 0; y < boardSize; y++) {
-        for (let x = 0; x < boardSize; x++) {
+      for (let y = 0; y < gridRows; y++) {
+        for (let x = 0; x < gridCols; x++) {
           slots.push({ srcX: x, srcY: y });
         }
       }
@@ -1717,7 +1744,9 @@
           units: [{ dx: 0, dy: 0, srcX: tile.srcX, srcY: tile.srcY }],
           srcX: tile.srcX,
           srcY: tile.srcY,
-          gridSpan: boardSize,
+          gridSpan: Math.max(gridCols, gridRows),
+          gridCols,
+          gridRows,
           imageKey: selectedImageKey
         });
       }
@@ -1738,13 +1767,15 @@
     }
 
     function updateBounds() {
-      const span = minGridSize * 3;
-      const offset = Math.floor((span - minGridSize) / 2);
+      const spanX = gridCols * 3;
+      const spanY = gridRows * 3;
+      const offsetX = Math.floor((spanX - gridCols) / 2);
+      const offsetY = Math.floor((spanY - gridRows) / 2);
       gridBounds = {
-        minX: -offset,
-        maxX: -offset + span - 1,
-        minY: -offset,
-        maxY: -offset + span - 1
+        minX: -offsetX,
+        maxX: -offsetX + spanX - 1,
+        minY: -offsetY,
+        maxY: -offsetY + spanY - 1
       };
     }
 
@@ -1896,7 +1927,9 @@
       gridFrame.style.height = `${boardH}px`;
 
       gridSizeBadge.innerHTML = `<span class="status-dot"></span> Grid: ${cols} × ${rows}`;
-      boundsNote.innerHTML = `Min size <strong class="font-mono-tech">${minGridSize}×${minGridSize}</strong>. Expands and shrinks with a <strong class="font-mono-tech">2-cell</strong> padding margin around pieces.`;
+      const preset = GRID_SIZE_PRESETS[selectedGridSizeKey];
+      const presetLabel = preset ? preset.label : `${gridCols}×${gridRows}`;
+      boundsNote.innerHTML = `Base size <strong class="font-mono-tech">${presetLabel}</strong>. Expands and shrinks with a <strong class="font-mono-tech">2-cell</strong> padding margin around pieces.`;
       boundXEl.textContent = `${gridBounds.minX} .. ${gridBounds.maxX}`;
       boundYEl.textContent = `${gridBounds.minY} .. ${gridBounds.maxY}`;
       pieceCountBadge.textContent = `${pieces.length} piece${pieces.length === 1 ? '' : 's'}`;
@@ -1955,13 +1988,11 @@
         const wasDragging = el.classList.contains('dragging');
         el.classList.toggle('dragging', isDragging);
         if (wasDragging !== isDragging) {
-          // Force WebKit/Safari to drop any cached drag/filter afterimage layer
           el.style.webkitTransform = 'translateZ(0)';
           void el.offsetHeight;
         }
         el.style.transition = suppressPieceTransition ? 'none' : '';
 
-        // Smoothly glide displaced pieces straight to their final destinations while dragging
         let px, py;
         if (isDragging) {
           px = (dragState.pointerGridX - dragState.grabOffsetX - gridBounds.minX) * unitWidth;
@@ -1989,13 +2020,16 @@
 
           const uSrcX = u.srcX ?? p.srcX ?? 0;
           const uSrcY = u.srcY ?? p.srcY ?? 0;
-          const activeArtKey = getActiveArtworkKey(p.imageKey ?? selectedImageKey);
+          const activeArtKey = getActiveArtworkKey(p.imageKey ? p.imageKey : selectedImageKey);
+          const pCols = Math.max(1, Number(p.gridCols) || gridCols);
+          const pRows = Math.max(1, Number(p.gridRows) || gridRows);
 
           innerHTML += `
             <div class="piece-unit"
                  data-src-x="${uSrcX}"
                  data-src-y="${uSrcY}"
-                 data-grid-span="${p.gridSpan ?? minGridSize}"
+                 data-grid-cols="${pCols}"
+                 data-grid-rows="${pRows}"
                  data-image-key="${activeArtKey}"
                  style="left:${left}px; top:${top}px; width:${unitWidth}px; height:${unitHeight}px; background:${p.color}; border-radius:0; ${borderStyle} overflow:hidden;">
               <canvas class="piece-unit-canvas" width="${unitWidth}" height="${unitHeight}"></canvas>
@@ -2010,13 +2044,14 @@
           if (!canvas) continue;
           const ctx = canvas.getContext('2d');
           const art = getArtworkCanvas(unitEl.dataset.imageKey);
-          const span = Math.max(1, Number(unitEl.dataset.gridSpan) || minGridSize);
+          const spanX = Math.max(1, Number(unitEl.dataset.gridCols) || gridCols);
+          const spanY = Math.max(1, Number(unitEl.dataset.gridRows) || gridRows);
           const srcX = Number(unitEl.dataset.srcX) || 0;
           const srcY = Number(unitEl.dataset.srcY) || 0;
-          const sx = srcX * (art.width / span);
-          const sy = srcY * (art.height / span);
-          const sw = art.width / span;
-          const sh = art.height / span;
+          const sw = art.width / spanX;
+          const sh = art.height / spanY;
+          const sx = srcX * sw;
+          const sy = srcY * sh;
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(art, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
         }
@@ -2048,7 +2083,9 @@
           for (let j = 0; j < pieces.length; j++) {
             if (i === j) continue;
             const neighbor = pieces[j];
-            if (neighbor.imageKey !== base.imageKey || neighbor.gridSpan !== base.gridSpan) continue;
+            const sameCols = (neighbor.gridCols || gridCols) === (base.gridCols || gridCols);
+            const sameRows = (neighbor.gridRows || gridRows) === (base.gridRows || gridRows);
+            if (neighbor.imageKey !== base.imageKey || !sameCols || !sameRows) continue;
 
             const touchingPairs = [];
             let hasConflict = false;
@@ -2129,8 +2166,9 @@
       }
 
       const onlyPiece = pieces[0];
-      const span = onlyPiece.gridSpan || minGridSize;
-      const expectedCount = span * span;
+      const cols = Math.max(1, Number(onlyPiece.gridCols) || gridCols);
+      const rows = Math.max(1, Number(onlyPiece.gridRows) || gridRows);
+      const expectedCount = cols * rows;
       if (onlyPiece.units.length !== expectedCount) {
         puzzleSolved = false;
         return false;
@@ -2467,7 +2505,11 @@
         x: spawnX,
         y: spawnY,
         color,
-        units: template.units.map(u => ({ ...u }))
+        units: template.units.map(u => ({ ...u })),
+        gridCols,
+        gridRows,
+        gridSpan: Math.max(gridCols, gridRows),
+        imageKey: selectedImageKey
       };
 
       pieces.push(newPiece);
@@ -2491,11 +2533,10 @@
       showToast('Success chord');
     });
     gridSizeSelect.addEventListener('change', (e) => {
-      const nextSize = Number(e.target.value);
-      if (!ALLOWED_GRID_SIZES.includes(nextSize)) return;
-      minGridSize = nextSize;
+      const nextKey = e.target.value;
+      if (!applyGridSizePreset(nextKey)) return;
       initDefaultPieces();
-      showToast(`Board reset: ${minGridSize} × ${minGridSize}`);
+      showToast(`Board reset: ${GRID_SIZE_PRESETS[nextKey].label}`);
     });
     imageSelect.addEventListener('change', (e) => {
       selectedImageKey = e.target.value;
@@ -2519,7 +2560,7 @@
     loadPuzzleCatalogFromJson();
     const restored = loadPersistedState();
     populateImageSelect();
-    gridSizeSelect.value = String(minGridSize);
+    gridSizeSelect.value = selectedGridSizeKey;
     imageSelect.value = selectedImageKey;
     bgSelect.value = selectedBgKey;
     applyBackgroundTheme(selectedBgKey);
