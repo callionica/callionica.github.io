@@ -999,6 +999,8 @@
     let gridBounds = { minX: 0, maxX: 9, minY: 0, maxY: 9 };
     let unitWidth = CELL_SIZE;
     let unitHeight = CELL_SIZE;
+    let boardBaseWidth = 0;
+    let boardBaseHeight = 0;
     let dragState = null;
     let dragPlanTimer = null;
     let audioCtx = null;
@@ -1490,21 +1492,32 @@
 
     function syncUnitDimensionsFromArtwork(cacheKey) {
       const ratio = imageAspectRatios.get(cacheKey);
-      if (!ratio || !Number.isFinite(ratio) || ratio <= 0) {
-        unitWidth = CELL_SIZE;
-        unitHeight = CELL_SIZE;
-        return false;
-      }
+      const safeRatio = (ratio && Number.isFinite(ratio) && ratio > 0) ? ratio : 1;
+
+      const vpRect = viewport.getBoundingClientRect();
+      const padX = window.innerWidth >= 640 ? 80 : 48;
+      const padY = window.innerHeight >= 640 ? 80 : 48;
+      const availW = Math.max(240, vpRect.width - padX);
+      const availH = Math.max(240, vpRect.height - padY);
+
+      // Keep the physical puzzle footprint consistent across grid sizes (~62% of viewport, aspect-matched)
+      const targetArea = Math.min(availW * availH * 0.62, 720 * 720);
+      let baseW = Math.sqrt(targetArea * safeRatio);
+      let baseH = baseW / safeRatio;
+
+      const maxW = availW * 0.82;
+      const maxH = availH * 0.82;
+      const fitScale = Math.min(1, maxW / baseW, maxH / baseH);
+      baseW = Math.max(180, Math.round(baseW * fitScale));
+      baseH = Math.max(180, Math.round(baseH * fitScale));
 
       const prevW = unitWidth;
       const prevH = unitHeight;
-      if (ratio >= 1) {
-        unitWidth = CELL_SIZE;
-        unitHeight = Math.max(16, Math.round(CELL_SIZE / ratio));
-      } else {
-        unitHeight = CELL_SIZE;
-        unitWidth = Math.max(16, Math.round(CELL_SIZE * ratio));
-      }
+      boardBaseWidth = baseW;
+      boardBaseHeight = baseH;
+      unitWidth = Math.max(12, baseW / Math.max(1, gridCols));
+      unitHeight = Math.max(12, baseH / Math.max(1, gridRows));
+
       return prevW !== unitWidth || prevH !== unitHeight;
     }
 
@@ -2554,6 +2567,12 @@
     window.addEventListener('keydown', (e) => {
       if (e.key === 'r' || e.key === 'R') {
         rotateActivePiece();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (pieces.length > 0) {
+        renderAll();
       }
     });
 
