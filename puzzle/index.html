@@ -2962,15 +2962,17 @@
 
     function onPiecePointerDown(e) {
       const isTouch = e.pointerType === 'touch';
-      const fingerCount = isTouch ? Math.max(activePointers.size + 1, touchFingerCount) : 1;
+      // Only treat as multi-touch when >= 2 touches are actually active (avoid stale touchFingerCount).
+      const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
+      const fingerCount = isTouch ? (activePointers.has(e.pointerId) ? activeTouchCount : activeTouchCount + 1) : 1;
 
       if (pinchState || fingerCount >= 2 || (isTouch && performance.now() < pinchCooldownUntil)) {
-        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
         cancelActiveDragForPinch();
         return;
       }
 
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
 
       e.preventDefault();
       e.stopPropagation();
@@ -3011,11 +3013,12 @@
 
     function onWindowPointerMove(e) {
       if (activePointers.has(e.pointerId)) {
-        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
       }
 
       const isTouch = e.pointerType === 'touch';
-      const fingerCount = isTouch ? Math.max(activePointers.size, touchFingerCount) : 1;
+      const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
+      const fingerCount = isTouch ? activeTouchCount : 1;
 
       if (pinchState || fingerCount >= 2 || (isTouch && performance.now() < pinchCooldownUntil)) {
         cancelActiveDragForPinch();
@@ -3220,15 +3223,17 @@
     }, { passive: true });
 
     window.addEventListener('pointerdown', (e) => {
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (e.pointerType === 'touch' && (activePointers.size >= 2 || touchFingerCount >= 2)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
+      const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
+      if (e.pointerType === 'touch' && (activeTouchCount >= 2 || touchFingerCount >= 2)) {
         cancelActiveDragForPinch();
       }
     }, { capture: true, passive: true });
 
     window.addEventListener('pointercancel', (e) => {
       activePointers.delete(e.pointerId);
-      if (activePointers.size === 0) touchFingerCount = 0;
+      const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
+      if (activeTouchCount === 0) touchFingerCount = 0;
     }, { capture: true, passive: true });
 
     viewport.addEventListener('touchstart', (e) => {
@@ -3249,8 +3254,9 @@
     }, { passive: true });
 
     window.addEventListener('pointerdown', (e) => {
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activePointers.size >= 2) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
+      const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
+      if (activeTouchCount >= 2) {
         cancelActiveDragForPinch();
       }
     }, { capture: true, passive: true });
