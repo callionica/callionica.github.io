@@ -1069,6 +1069,8 @@
     let dragPlanTimer = null;
     let zoomScale = 1;
     let pinchState = null;
+    let pinchCooldownUntil = 0;
+    const activePointers = new Map();
     let audioCtx = null;
     let audioUnlocked = false;
     let selectedImageKey = 'aurora';
@@ -1290,6 +1292,53 @@
       dragState = null;
       renderPieces();
       renderHoverPreview();
+    }
+
+    function enterPinchModeFromTouches(touches) {
+      if (!touches || touches.length < 2) return;
+      const t0 = touches[0];
+      const t1 = touches[1];
+      const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY) || 1;
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+
+      cancelActiveDragForPinch();
+
+      if (!pinchState) {
+        pinchState = {
+          dist,
+          startScale: zoomScale,
+          lastMidX: midX,
+          lastMidY: midY
+        };
+        window.addEventListener('touchmove', onWindowPinchMove, { capture: true, passive: false });
+        window.addEventListener('touchend', onWindowPinchEnd, { capture: true, passive: true });
+        window.addEventListener('touchcancel', onWindowPinchEnd, { capture: true, passive: true });
+      }
+    }
+
+    function updatePinchFromTouches(touches) {
+      if (!touches || touches.length < 2) return;
+      if (!pinchState) {
+        enterPinchModeFromTouches(touches);
+      }
+      cancelActiveDragForPinch();
+
+      const t0 = touches[0];
+      const t1 = touches[1];
+      const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY) || 1;
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+
+      zoomScale = Math.min(4, Math.max(0.5, pinchState.startScale * (dist / pinchState.dist)));
+      applyZoomScale();
+
+      // Optional two-finger pan compensation while zooming
+      viewport.scrollLeft -= (midX - pinchState.lastMidX);
+      viewport.scrollTop -= (midY - pinchState.lastMidY);
+      pinchState.lastMidX = midX;
+      pinchState.lastMidY = midY;
+      pinchCooldownUntil = performance.now() + 220;
     }
 
     function ensureAudioContext() {
@@ -2719,6 +2768,15 @@
     }
 
     function onWindowPointerUp(e) {
+      activePointers.delete(e.pointerId);
+
+      if (pinchState || performance.now() < pinchCooldownUntil) {
+        if (dragState && e.pointerId === dragState.pointerId) {
+          cancelActiveDragForPinch();
+        }
+        return;
+      }
+
       if (!dragState || e.pointerId !== dragState.pointerId) return;
 
       window.removeEventListener('pointermove', onWindowPointerMove);
@@ -2901,7 +2959,13 @@
     }
 
     function onPiecePointerDown(e) {
-      if (pinchState) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pinchState || activePointers.size >= 2 || performance.now() < pinchCooldownUntil) {
+        cancelActiveDragForPinch();
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
 
@@ -2940,16 +3004,16 @@
     }
 
     function onWindowPointerMove(e) {
-      if (!dragState || e.pointerId !== dragState.pointerId || pinchState) return;
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
 
-      const boardRect = gridBoard.getBoundingClientRect();
-      const scale = zoomScale || 1;
-      const pointerGridX = (e.clientX - boardRect.left) / (unitWidth * scale) + gridBounds.minX;
-      const pointerGridY = (e.clientY - boardRect.top) / (unitHeight * scale) + gridBounds.minY;
+      if (pinchState || activePointers.size >= 2 || performance.now() < pinchCooldownUntil) {
+        cancelActiveDragForPinch();
+        return;
+      }
 
-      const prevPointerGridX = dragState.pointerGridX;
-      const prevPointerGridY = dragState.pointerGridY;
-      const deltaCells = Math.hypot(pointerGridX - prevPointerGridX, pointerGridY - prevPointerGridY);
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
       const isNearlyStationary = deltaCells < 0.06;
 
       dragState.pointerGridX = pointerGridX;
@@ -3082,28 +3146,15 @@
     }
 
     function beginWindowPinch(touches) {
-      const dx = touches[0].clientX - touches[1].clientX;
-      const dy = touches[0].clientY - touches[1].clientY;
-      pinchState = { dist: Math.hypot(dx, dy) || 1, startScale: zoomScale };
-      cancelActiveDragForPinch();
-      window.addEventListener('touchmove', onWindowPinchMove, { passive: false });
-      window.addEventListener('touchend', onWindowPinchEnd, { passive: true });
-      window.addEventListener('touchcancel', onWindowPinchEnd, { passive: true });
+      enterPinchModeFromTouches(touches);
     }
 
     function onWindowPinchMove(e) {
-      if (e.touches.length === 2) {
-        if (!pinchState) {
-          beginWindowPinch(e.touches);
-        }
-        cancelActiveDragForPinch();
+      if (e.touches.length >= 2) {
         e.preventDefault();
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.hypot(dx, dy) || 1;
-        zoomScale = Math.min(4, Math.max(0.5, pinchState.startScale * (dist / pinchState.dist)));
-        applyZoomScale();
-      } else if (e.touches.length < 2) {
+        e.stopPropagation();
+        updatePinchFromTouches(e.touches);
+      } else {
         onWindowPinchEnd(e);
       }
     }
@@ -3111,27 +3162,47 @@
     function onWindowPinchEnd(e) {
       if (e.touches.length < 2) {
         pinchState = null;
-        window.removeEventListener('touchmove', onWindowPinchMove);
-        window.removeEventListener('touchend', onWindowPinchEnd);
-        window.removeEventListener('touchcancel', onWindowPinchEnd);
+        pinchCooldownUntil = performance.now() + 220;
+        cancelActiveDragForPinch();
+        window.removeEventListener('touchmove', onWindowPinchMove, { capture: true });
+        window.removeEventListener('touchend', onWindowPinchEnd, { capture: true });
+        window.removeEventListener('touchcancel', onWindowPinchEnd, { capture: true });
       }
     }
 
+    window.addEventListener('touchstart', (e) => {
+      if (e.touches.length >= 2) {
+        enterPinchModeFromTouches(e.touches);
+      }
+    }, { capture: true, passive: true });
+
     viewport.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 2) {
-        beginWindowPinch(e.touches);
+      if (e.touches.length >= 2) {
+        enterPinchModeFromTouches(e.touches);
       }
     }, { passive: true });
 
     viewport.addEventListener('touchmove', (e) => {
-      if (e.touches.length === 2) {
-        onWindowPinchMove(e);
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        updatePinchFromTouches(e.touches);
       }
     }, { passive: false });
 
     viewport.addEventListener('touchend', (e) => {
       if (e.touches.length < 2) onWindowPinchEnd(e);
     }, { passive: true });
+
+    window.addEventListener('pointerdown', (e) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size >= 2) {
+        cancelActiveDragForPinch();
+      }
+    }, { capture: true, passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      activePointers.delete(e.pointerId);
+    }, { capture: true, passive: true });
 
     document.getElementById('btnRotate').addEventListener('click', rotateActivePiece);
     document.getElementById('btnAddUnit').addEventListener('click', () => addPiece('unit'));
