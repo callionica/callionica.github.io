@@ -151,6 +151,10 @@
       align-items: center;
       justify-content: center;
       color: #818cf8;
+      cursor: pointer;
+    }
+    .brand-icon:hover {
+      background: rgba(99, 102, 241, 0.32);
     }
     .brand-title {
       font-size: 15px;
@@ -203,6 +207,18 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 6px;
+    }
+    .app-header:not(.toolbar-expanded) .toolbar-actions {
+      display: none;
+    }
+    @media (max-width: 639px) {
+      .app-header .header-left {
+        width: 100%;
+      }
+      .app-header.toolbar-expanded .toolbar-actions {
+        width: 100%;
+        padding-top: 4px;
+      }
     }
     @media (min-width: 640px) {
       .toolbar-actions {
@@ -360,6 +376,7 @@
       position: relative;
       flex-shrink: 0;
       margin: 0 auto;
+      transform-origin: center center;
     }
     .col-headers {
       display: flex;
@@ -718,7 +735,7 @@
   <!-- Top Toolbar -->
   <header class="app-header">
     <div class="header-left">
-      <div class="brand-icon">
+      <div id="brandIcon" class="brand-icon" role="button" tabindex="0" title="Expand or collapse toolbar" aria-expanded="false" aria-controls="toolbarActions">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="3" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="3" width="7" height="7" rx="1.5" />
@@ -736,14 +753,14 @@
       </div>
 
       <!-- Grid Dimension Badge -->
-      <div id="gridSizeBadge" class="grid-size-badge font-mono-tech hidden">
+      <div id="gridSizeBadge" class="grid-size-badge font-mono-tech hidden" aria-hidden="true">
         <span class="status-dot"></span>
         Grid: 10 × 10
       </div>
     </div>
 
     <!-- Action Buttons -->
-    <div class="toolbar-actions">
+    <div id="toolbarActions" class="toolbar-actions">
       <button id="btnRotate" title="Rotate selected or dragged piece (R)" class="btn hidden">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2.2">
           <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1042,6 +1059,8 @@
     let boardBaseHeight = 0;
     let dragState = null;
     let dragPlanTimer = null;
+    let zoomScale = 1;
+    let pinchState = null;
     let audioCtx = null;
     let audioUnlocked = false;
     let selectedImageKey = 'aurora';
@@ -1070,6 +1089,8 @@
       { key: 'terracotta', name: 'Terracotta Tide', description: 'Procedural warm topographic wave bands.' }
     ];
 
+    const appHeader = document.querySelector('.app-header');
+    const brandIcon = document.getElementById('brandIcon');
     const gridFrame = document.getElementById('gridFrame');
     const viewport = document.getElementById('viewport');
     const colHeaders = document.getElementById('colHeaders');
@@ -1095,6 +1116,21 @@
     const collisionCountBadge = document.getElementById('collisionCountBadge');
     const collisionList = document.getElementById('collisionList');
     const mobileToastInner = document.getElementById('mobileToastInner');
+
+    function setToolbarExpanded(expanded) {
+      if (!appHeader) return;
+      appHeader.classList.toggle('toolbar-expanded', expanded);
+      if (brandIcon) brandIcon.setAttribute('aria-expanded', String(expanded));
+    }
+
+    function toggleToolbar() {
+      if (!appHeader) return;
+      setToolbarExpanded(!appHeader.classList.contains('toolbar-expanded'));
+    }
+
+    function applyZoomScale() {
+      gridFrame.style.transform = `scale(${zoomScale})`;
+    }
 
     function applyGridSizePreset(key) {
       const preset = GRID_SIZE_PRESETS[key];
@@ -2106,7 +2142,6 @@
         const p = order[idx];
         let placed = false;
 
-        // For the first multi-unit piece, align its bounding-box center to (centerX, centerY).
         if (idx === 0 && p.units.length > 1) {
           const minDx = Math.min(...p.units.map(u => u.dx));
           const maxDx = Math.max(...p.units.map(u => u.dx));
@@ -2211,7 +2246,6 @@
         settledCells.add(cellKey(c.x, c.y));
       }
 
-      // Seed immovable pieces as hard obstacles up front (excluding the piece being moved)
       for (const p of pieces) {
         if (p.id === movingPieceId) continue;
         if (!canAutomovePiece(p)) {
@@ -2337,20 +2371,13 @@
 
       const plannedMoves = Array.from(moves.values());
 
-      // Validate: never emit a move for an immovable piece
       for (const m of plannedMoves) {
         const piece = pieces.find(p => p.id === m.pieceId);
         if (!canAutomovePiece(piece)) {
-          console.warn('computeAutomovePlan invalid: attempted to move immovable piece', {
-            pieceId: m.pieceId,
-            name: m.name,
-            units: piece ? piece.units.length : 0
-          });
           return invalidResult;
         }
       }
 
-      // Validate: never emit a plan that puts two units in the same cell
       const occupiedCells = new Map();
       for (const p of pieces) {
         const move = moves.get(p.id);
@@ -2359,11 +2386,6 @@
         for (const c of getPieceCells(p, px, py)) {
           const k = cellKey(c.x, c.y);
           if (occupiedCells.has(k)) {
-            console.warn('computeAutomovePlan invalid: duplicate occupied cell', {
-              cell: k,
-              firstPieceId: occupiedCells.get(k),
-              secondPieceId: p.id
-            });
             return invalidResult;
           }
           occupiedCells.set(k, p.id);
@@ -2383,8 +2405,9 @@
       gridBoard.style.height = `${boardH}px`;
       gridFrame.style.width = `${boardW}px`;
       gridFrame.style.height = `${boardH}px`;
+      applyZoomScale();
 
-      gridSizeBadge.innerHTML = `<span class="status-dot"></span> Grid: ${cols} × ${rows}`;
+      gridSizeBadge.classList.add('hidden');
       const preset = GRID_SIZE_PRESETS[selectedGridSizeKey];
       const presetLabel = preset ? preset.label : `${gridCols}×${gridRows}`;
       boundsNote.innerHTML = `Base size <strong class="font-mono-tech">${presetLabel}</strong>. Expands and shrinks with a <strong class="font-mono-tech">2-cell</strong> padding margin around pieces.`;
@@ -2839,6 +2862,7 @@
     }
 
     function onPiecePointerDown(e) {
+      if (pinchState) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -2849,8 +2873,9 @@
       selectedPieceId = pieceId;
 
       const boardRect = gridBoard.getBoundingClientRect();
-      const pointerGridX = (e.clientX - boardRect.left) / unitWidth + gridBounds.minX;
-      const pointerGridY = (e.clientY - boardRect.top) / unitHeight + gridBounds.minY;
+      const scale = zoomScale || 1;
+      const pointerGridX = (e.clientX - boardRect.left) / (unitWidth * scale) + gridBounds.minX;
+      const pointerGridY = (e.clientY - boardRect.top) / (unitHeight * scale) + gridBounds.minY;
 
       dragState = {
         pieceId,
@@ -2876,11 +2901,12 @@
     }
 
     function onWindowPointerMove(e) {
-      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      if (!dragState || e.pointerId !== dragState.pointerId || pinchState) return;
 
       const boardRect = gridBoard.getBoundingClientRect();
-      const pointerGridX = (e.clientX - boardRect.left) / unitWidth + gridBounds.minX;
-      const pointerGridY = (e.clientY - boardRect.top) / unitHeight + gridBounds.minY;
+      const scale = zoomScale || 1;
+      const pointerGridX = (e.clientX - boardRect.left) / (unitWidth * scale) + gridBounds.minX;
+      const pointerGridY = (e.clientY - boardRect.top) / (unitHeight * scale) + gridBounds.minY;
 
       const prevPointerGridX = dragState.pointerGridX;
       const prevPointerGridY = dragState.pointerGridY;
@@ -3006,6 +3032,40 @@
       savePersistedState();
     }
 
+    if (brandIcon) {
+      brandIcon.addEventListener('click', toggleToolbar);
+      brandIcon.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleToolbar();
+        }
+      });
+    }
+
+    viewport.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchState = { dist: Math.hypot(dx, dy) || 1, startScale: zoomScale };
+        dragState = null;
+      }
+    }, { passive: true });
+
+    viewport.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchState) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy) || 1;
+        zoomScale = Math.min(3, Math.max(0.5, pinchState.startScale * (dist / pinchState.dist)));
+        applyZoomScale();
+      }
+    }, { passive: false });
+
+    viewport.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) pinchState = null;
+    }, { passive: true });
+
     document.getElementById('btnRotate').addEventListener('click', rotateActivePiece);
     document.getElementById('btnAddUnit').addEventListener('click', () => addPiece('unit'));
     document.getElementById('btnAddT').addEventListener('click', () => addPiece('T'));
@@ -3064,6 +3124,7 @@
       document.documentElement.dataset.isFramed = 'true';
     }
 
+    setToolbarExpanded(window.innerWidth >= 640);
     loadPuzzleCatalogFromJson();
     const restored = loadPersistedState();
     populateImageSelect();
