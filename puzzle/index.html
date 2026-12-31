@@ -1071,6 +1071,7 @@
     let pinchState = null;
     let pinchCooldownUntil = 0;
     let touchFingerCount = 0;
+    let lastGestureEndedAt = 0;
     const activePointers = new Map();
     let audioCtx = null;
     let audioUnlocked = false;
@@ -1291,6 +1292,7 @@
         piece.y = dragState.origY;
       }
       dragState = null;
+      lastGestureEndedAt = performance.now();
       renderPieces();
       renderHoverPreview();
     }
@@ -1340,7 +1342,7 @@
       viewport.scrollTop -= (midY - pinchState.lastMidY);
       pinchState.lastMidX = midX;
       pinchState.lastMidY = midY;
-      pinchCooldownUntil = performance.now() + 220;
+      pinchCooldownUntil = 0;
     }
 
     function ensureAudioContext() {
@@ -2797,6 +2799,8 @@
       const dropY = dragState.hoverY;
 
       dragState = null;
+      lastGestureEndedAt = performance.now();
+      pinchCooldownUntil = 0;
 
       if (piece) {
         const snapById = new Map(snapshot.map(s => [s.id, s]));
@@ -2966,9 +2970,13 @@
       const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
       const fingerCount = isTouch ? (activePointers.has(e.pointerId) ? activeTouchCount : activeTouchCount + 1) : 1;
 
-      if (pinchState || fingerCount >= 2 || (isTouch && performance.now() < pinchCooldownUntil)) {
+      if (pinchState || fingerCount >= 2) {
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
         cancelActiveDragForPinch();
+        return;
+      }
+      if (isTouch && pinchCooldownUntil > 0 && performance.now() < pinchCooldownUntil && touchFingerCount >= 2) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
         return;
       }
 
@@ -3020,7 +3028,7 @@
       const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
       const fingerCount = isTouch ? activeTouchCount : 1;
 
-      if (pinchState || fingerCount >= 2 || (isTouch && performance.now() < pinchCooldownUntil)) {
+      if (pinchState || fingerCount >= 2) {
         cancelActiveDragForPinch();
         return;
       }
@@ -3184,8 +3192,9 @@
       touchFingerCount = e.touches ? e.touches.length : 0;
       if (e.touches.length < 2) {
         pinchState = null;
+        pinchCooldownUntil = 0;
+        lastGestureEndedAt = performance.now();
         if (touchFingerCount === 0) {
-          pinchCooldownUntil = performance.now() + 140;
           activePointers.clear();
         }
         cancelActiveDragForPinch();
@@ -3198,6 +3207,7 @@
     window.addEventListener('touchstart', (e) => {
       touchFingerCount = e.touches.length;
       if (e.touches.length >= 2) {
+        pinchCooldownUntil = 0;
         enterPinchModeFromTouches(e.touches);
       }
     }, { capture: true, passive: true });
@@ -3205,6 +3215,7 @@
     viewport.addEventListener('touchstart', (e) => {
       touchFingerCount = e.touches.length;
       if (e.touches.length >= 2) {
+        pinchCooldownUntil = 0;
         enterPinchModeFromTouches(e.touches);
       }
     }, { passive: true });
@@ -3225,19 +3236,32 @@
     window.addEventListener('pointerdown', (e) => {
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
       const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
-      if (e.pointerType === 'touch' && (activeTouchCount >= 2 || touchFingerCount >= 2)) {
+      if (e.pointerType === 'touch' && activeTouchCount >= 2) {
         cancelActiveDragForPinch();
+      }
+    }, { capture: true, passive: true });
+
+    window.addEventListener('pointerup', (e) => {
+      activePointers.delete(e.pointerId);
+      const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
+      if (activeTouchCount === 0) {
+        touchFingerCount = 0;
+        pinchCooldownUntil = 0;
       }
     }, { capture: true, passive: true });
 
     window.addEventListener('pointercancel', (e) => {
       activePointers.delete(e.pointerId);
       const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
-      if (activeTouchCount === 0) touchFingerCount = 0;
+      if (activeTouchCount === 0) {
+        touchFingerCount = 0;
+        pinchCooldownUntil = 0;
+      }
     }, { capture: true, passive: true });
 
     viewport.addEventListener('touchstart', (e) => {
       if (e.touches.length >= 2) {
+        pinchCooldownUntil = 0;
         enterPinchModeFromTouches(e.touches);
       }
     }, { passive: true });
