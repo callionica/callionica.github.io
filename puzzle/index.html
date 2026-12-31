@@ -1070,6 +1070,7 @@
     let zoomScale = 1;
     let pinchState = null;
     let pinchCooldownUntil = 0;
+    let touchFingerCount = 0;
     const activePointers = new Map();
     let audioCtx = null;
     let audioUnlocked = false;
@@ -1296,6 +1297,7 @@
 
     function enterPinchModeFromTouches(touches) {
       if (!touches || touches.length < 2) return;
+      touchFingerCount = touches.length;
       const t0 = touches[0];
       const t1 = touches[1];
       const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY) || 1;
@@ -2959,12 +2961,16 @@
     }
 
     function onPiecePointerDown(e) {
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const isTouch = e.pointerType === 'touch';
+      const fingerCount = isTouch ? Math.max(activePointers.size + 1, touchFingerCount) : 1;
 
-      if (pinchState || activePointers.size >= 2 || performance.now() < pinchCooldownUntil) {
+      if (pinchState || fingerCount >= 2 || (isTouch && performance.now() < pinchCooldownUntil)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         cancelActiveDragForPinch();
         return;
       }
+
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       e.preventDefault();
       e.stopPropagation();
@@ -3008,12 +3014,24 @@
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
 
-      if (pinchState || activePointers.size >= 2 || performance.now() < pinchCooldownUntil) {
+      const isTouch = e.pointerType === 'touch';
+      const fingerCount = isTouch ? Math.max(activePointers.size, touchFingerCount) : 1;
+
+      if (pinchState || fingerCount >= 2 || (isTouch && performance.now() < pinchCooldownUntil)) {
         cancelActiveDragForPinch();
         return;
       }
 
       if (!dragState || e.pointerId !== dragState.pointerId) return;
+
+      const boardRect = gridBoard.getBoundingClientRect();
+      const scale = zoomScale || 1;
+      const pointerGridX = (e.clientX - boardRect.left) / (unitWidth * scale) + gridBounds.minX;
+      const pointerGridY = (e.clientY - boardRect.top) / (unitHeight * scale) + gridBounds.minY;
+
+      const prevPointerGridX = dragState.pointerGridX;
+      const prevPointerGridY = dragState.pointerGridY;
+      const deltaCells = Math.hypot(pointerGridX - prevPointerGridX, pointerGridY - prevPointerGridY);
       const isNearlyStationary = deltaCells < 0.06;
 
       dragState.pointerGridX = pointerGridX;
@@ -3160,9 +3178,13 @@
     }
 
     function onWindowPinchEnd(e) {
+      touchFingerCount = e.touches ? e.touches.length : 0;
       if (e.touches.length < 2) {
         pinchState = null;
-        pinchCooldownUntil = performance.now() + 220;
+        if (touchFingerCount === 0) {
+          pinchCooldownUntil = performance.now() + 140;
+          activePointers.clear();
+        }
         cancelActiveDragForPinch();
         window.removeEventListener('touchmove', onWindowPinchMove, { capture: true });
         window.removeEventListener('touchend', onWindowPinchEnd, { capture: true });
@@ -3171,9 +3193,42 @@
     }
 
     window.addEventListener('touchstart', (e) => {
+      touchFingerCount = e.touches.length;
       if (e.touches.length >= 2) {
         enterPinchModeFromTouches(e.touches);
       }
+    }, { capture: true, passive: true });
+
+    viewport.addEventListener('touchstart', (e) => {
+      touchFingerCount = e.touches.length;
+      if (e.touches.length >= 2) {
+        enterPinchModeFromTouches(e.touches);
+      }
+    }, { passive: true });
+
+    viewport.addEventListener('touchmove', (e) => {
+      touchFingerCount = e.touches.length;
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        updatePinchFromTouches(e.touches);
+      }
+    }, { passive: false });
+
+    viewport.addEventListener('touchend', (e) => {
+      touchFingerCount = e.touches.length;
+      if (e.touches.length < 2) onWindowPinchEnd(e);
+    }, { passive: true });
+
+    window.addEventListener('pointerdown', (e) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (e.pointerType === 'touch' && (activePointers.size >= 2 || touchFingerCount >= 2)) {
+        cancelActiveDragForPinch();
+      }
+    }, { capture: true, passive: true });
+
+    window.addEventListener('pointercancel', (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) touchFingerCount = 0;
     }, { capture: true, passive: true });
 
     viewport.addEventListener('touchstart', (e) => {
