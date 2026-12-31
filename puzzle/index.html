@@ -1710,22 +1710,31 @@
       return placeholder;
     }
 
-    // Wrap text into lines that fit within maxWidth on the given 2D canvas context
+    // Wrap text into lines that fit within maxWidth on the given 2D canvas context.
+    // Preserves paragraph breaks (\n) and marks the last line of each paragraph.
     function wrapCanvasText(ctx, text, maxWidth) {
-      const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+      const paragraphs = String(text || '').replace(/\r\n/g, '\n').split(/\n+/);
       const lines = [];
-      let currentLine = '';
 
-      for (const word of words) {
-        const testLine = currentLine ? `${currentLine} ${word}` : word;
-        if (ctx.measureText(testLine).width <= maxWidth) {
-          currentLine = testLine;
-        } else {
-          if (currentLine) lines.push(currentLine);
-          currentLine = word;
+      for (const paragraph of paragraphs) {
+        const words = paragraph.trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) continue;
+
+        let currentLine = '';
+        for (const word of words) {
+          const testLine = currentLine ? `${currentLine} ${word}` : word;
+          if (ctx.measureText(testLine).width <= maxWidth) {
+            currentLine = testLine;
+          } else {
+            if (currentLine) lines.push({ text: currentLine, isParagraphEnd: false });
+            currentLine = word;
+          }
+        }
+        if (currentLine) {
+          lines.push({ text: currentLine, isParagraphEnd: true });
         }
       }
-      if (currentLine) lines.push(currentLine);
+
       return lines;
     }
 
@@ -1810,7 +1819,22 @@
         const slotIdx = startSlot + i;
         if (slotIdx >= totalSlots) break;
         const lineY = (slotIdx + 0.5) * slotHeight;
-        ctx.fillText(chosenLines[i], contentX, lineY);
+        const lineObj = chosenLines[i];
+        const line = lineObj.text;
+        const isLastLineOfParagraph = lineObj.isParagraphEnd || i === chosenLines.length - 1;
+        const words = line.split(' ').filter(Boolean);
+
+        if (isLastLineOfParagraph || words.length <= 1) {
+          ctx.fillText(line, contentX, lineY);
+        } else {
+          const wordsWidth = words.reduce((sum, w) => sum + ctx.measureText(w).width, 0);
+          const spaceWidth = (contentWidth - wordsWidth) / (words.length - 1);
+          let cursorX = contentX;
+          for (const word of words) {
+            ctx.fillText(word, cursorX, lineY);
+            cursorX += ctx.measureText(word).width + spaceWidth;
+          }
+        }
       }
 
       imageCache.set(cacheKey, canvas);
