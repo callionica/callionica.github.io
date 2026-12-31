@@ -41,7 +41,7 @@
       top: 0;
       left: 0;
       cursor: grab;
-      touch-action: manipulation;
+      touch-action: pinch-zoom;
       will-change: transform;
       -webkit-backface-visibility: hidden;
       backface-visibility: hidden;
@@ -363,9 +363,6 @@
       justify-content: center;
       padding: 24px;
       touch-action: pan-x pan-y pinch-zoom;
-    }
-    .viewport.dragging-piece {
-      touch-action: pinch-zoom;
     }
     .viewport.is-overflowing {
       display: block;
@@ -2694,7 +2691,6 @@
       window.removeEventListener('pointermove', onWindowPointerMove);
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
-      viewport.classList.remove('dragging-piece');
 
       if (dragPlanTimer) {
         clearTimeout(dragPlanTimer);
@@ -2900,7 +2896,6 @@
         plan: []
       };
 
-      viewport.classList.add('dragging-piece');
       window.addEventListener('pointermove', onWindowPointerMove);
       window.addEventListener('pointerup', onWindowPointerUp);
       window.addEventListener('pointercancel', onWindowPointerUp);
