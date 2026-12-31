@@ -1412,7 +1412,7 @@
       osc2.type = 'triangle';
       osc2.frequency.setValueAtTime(293.66, now + 0.08);
       osc2.frequency.exponentialRampToValueAtTime(329.63, now + 0.85);
-      g2 = ctx.createGain();
+      const g2 = ctx.createGain();
       g2.gain.setValueAtTime(0.0001, now);
       g2.gain.exponentialRampToValueAtTime(0.14, now + 0.22);
       g2.gain.exponentialRampToValueAtTime(0.0001, now + 1.25);
@@ -3257,36 +3257,6 @@
         touchFingerCount = 0;
         pinchCooldownUntil = 0;
       }
-    }, { capture: true, passive: true });
-
-    viewport.addEventListener('touchstart', (e) => {
-      if (e.touches.length >= 2) {
-        pinchCooldownUntil = 0;
-        enterPinchModeFromTouches(e.touches);
-      }
-    }, { passive: true });
-
-    viewport.addEventListener('touchmove', (e) => {
-      if (e.touches.length >= 2) {
-        e.preventDefault();
-        updatePinchFromTouches(e.touches);
-      }
-    }, { passive: false });
-
-    viewport.addEventListener('touchend', (e) => {
-      if (e.touches.length < 2) onWindowPinchEnd(e);
-    }, { passive: true });
-
-    window.addEventListener('pointerdown', (e) => {
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
-      const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
-      if (activeTouchCount >= 2) {
-        cancelActiveDragForPinch();
-      }
-    }, { capture: true, passive: true });
-
-    window.addEventListener('pointercancel', (e) => {
-      activePointers.delete(e.pointerId);
     }, { capture: true, passive: true });
 
     document.getElementById('btnRotate').addEventListener('click', rotateActivePiece);
