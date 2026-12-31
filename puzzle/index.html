@@ -364,6 +364,9 @@
       padding: 24px;
       touch-action: pan-x pan-y pinch-zoom;
     }
+    .viewport.dragging-piece {
+      touch-action: pinch-zoom;
+    }
     .viewport.is-overflowing {
       display: block;
     }
@@ -1340,7 +1343,7 @@
       g2.gain.exponentialRampToValueAtTime(0.14, now + 0.22);
       g2.gain.exponentialRampToValueAtTime(0.0001, now + 1.25);
       osc2.connect(g2);
-      g2.connect(filter);
+      osc2.connect(filter);
       osc2.start(now + 0.08);
       osc2.stop(now + 1.3);
     }
@@ -1762,8 +1765,6 @@
       return placeholder;
     }
 
-    // Wrap text into lines that fit within maxWidth on the given 2D canvas context.
-    // Preserves paragraph breaks (\n) and marks the last line of each paragraph.
     function wrapCanvasText(ctx, text, maxWidth) {
       const paragraphs = String(text || '').replace(/\r\n/g, '\n').split(/\n+/);
       const lines = [];
@@ -1790,7 +1791,6 @@
       return lines;
     }
 
-    // Render a pleasing editorial parchment-style back card canvas for text entries
     function createTextBackCanvas(title, text, cacheKey, width = 1024, height = 1024, rows = gridRows) {
       const safeRows = Math.max(1, Number(rows) || 1);
       const existing = imageCache.get(cacheKey);
@@ -1804,7 +1804,6 @@
       canvas.datasetRows = safeRows;
       const ctx = canvas.getContext('2d');
 
-      // Warm parchment background gradient
       const bg = ctx.createLinearGradient(0, 0, width, height);
       bg.addColorStop(0, '#f7f2e7');
       bg.addColorStop(0.55, '#efe6d5');
@@ -1812,20 +1811,17 @@
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle radial glow
       const glow = ctx.createRadialGradient(width * 0.5, height * 0.42, width * 0.05, width * 0.5, height * 0.5, width * 0.7);
       glow.addColorStop(0, 'rgba(255, 252, 245, 0.75)');
       glow.addColorStop(1, 'rgba(180, 152, 112, 0.08)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
 
-      // Horizontal margin only; vertical positioning snaps to grid rows
       const padX = Math.round(width * 0.05);
       const contentX = padX;
       const contentWidth = Math.max(120, width - padX * 2);
       const rowHeight = height / safeRows;
 
-      // Choose the largest font size that fits all lines within `safeRows` (allowing 2+ lines per row)
       let chosenFontSize = 14;
       let chosenLines = [];
       let chosenLinesPerRow = 1;
@@ -2253,7 +2249,6 @@
       for (const c of getPieceCells(movingPiece, targetX, targetY)) {
         settledCells.add(cellKey(c.x, c.y));
       }
-      // Seed immovable pieces as hard obstacles up front (excluding the piece being moved)
       for (const p of pieces) {
         if (p.id === movingPieceId) continue;
         if (!canAutomovePiece(p, movingPiece)) {
@@ -2699,6 +2694,7 @@
       window.removeEventListener('pointermove', onWindowPointerMove);
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
+      viewport.classList.remove('dragging-piece');
 
       if (dragPlanTimer) {
         clearTimeout(dragPlanTimer);
@@ -2876,9 +2872,7 @@
     }
 
     function onPiecePointerDown(e) {
-      if (e.pointerType !== 'touch') {
-        e.preventDefault();
-      }
+      e.preventDefault();
       e.stopPropagation();
 
       const pieceId = Number(e.currentTarget.dataset.pieceId);
@@ -2906,6 +2900,7 @@
         plan: []
       };
 
+      viewport.classList.add('dragging-piece');
       window.addEventListener('pointermove', onWindowPointerMove);
       window.addEventListener('pointerup', onWindowPointerUp);
       window.addEventListener('pointercancel', onWindowPointerUp);
@@ -2917,6 +2912,7 @@
 
     function onWindowPointerMove(e) {
       if (!dragState || e.pointerId !== dragState.pointerId) return;
+      if (e.cancelable) e.preventDefault();
 
       const boardRect = gridBoard.getBoundingClientRect();
       const scale = zoomScale || 1;
