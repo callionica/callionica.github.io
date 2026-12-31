@@ -2493,8 +2493,13 @@
         el.style.transform = transformVal;
 
         const unitSet = new Set(p.units.map(u => cellKey(u.dx, u.dy)));
-        const canvasW = unitWidth;
-        const canvasH = unitHeight;
+        const activeArtKeyForSize = getActiveArtworkKey(p.imageKey ? p.imageKey : selectedImageKey);
+        const artForSize = getArtworkCanvas(activeArtKeyForSize);
+        const pColsForSize = Math.max(1, Number(p.gridCols) || gridCols);
+        const pRowsForSize = Math.max(1, Number(p.gridRows) || gridRows);
+        const maxSliceDim = 2048;
+        const canvasW = Math.max(1, Math.min(maxSliceDim, Math.round((artForSize.width || 1024) / pColsForSize)));
+        const canvasH = Math.max(1, Math.min(maxSliceDim, Math.round((artForSize.height || 1024) / pRowsForSize)));
 
         let innerHTML = '';
         for (const u of p.units) {
@@ -2519,7 +2524,7 @@
                  data-grid-rows="${pRows}"
                  data-image-key="${activeArtKey}"
                  style="left:${left}px; top:${top}px; width:${width}px; height:${height}px; background:${p.color}; border-radius:0; ${borderStyle} overflow:hidden;">
-              <canvas class="piece-unit-canvas" width="${canvasW}" height="${canvasH}" style="width:100%;height:100%;"></canvas>
+              <canvas class="piece-unit-canvas" width="${canvasW}" height="${canvasH}" style="width:100%;height:100%;image-rendering:high-quality;"></canvas>
             </div>
           `;
         }
@@ -2539,6 +2544,8 @@
           const sh = art.height / spanY;
           const sx = srcX * sw;
           const sy = srcY * sh;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(art, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
         }
