@@ -3183,7 +3183,7 @@
 
     function onWindowPinchEnd(e) {
       touchFingerCount = e.touches ? e.touches.length : 0;
-      if (e.touches.length < 2) {
+      if (touchFingerCount < 2) {
         pinchState = null;
         lastGestureEndedAt = performance.now();
         if (touchFingerCount === 0) {
@@ -3202,13 +3202,6 @@
         enterPinchModeFromTouches(e.touches);
       }
     }, { capture: true, passive: true });
-
-    viewport.addEventListener('touchstart', (e) => {
-      touchFingerCount = e.touches.length;
-      if (e.touches.length >= 2) {
-        enterPinchModeFromTouches(e.touches);
-      }
-    }, { passive: true });
 
     viewport.addEventListener('touchmove', (e) => {
       touchFingerCount = e.touches.length;
@@ -3244,7 +3237,6 @@
       const activeTouchCount = Array.from(activePointers.values()).filter(p => p.pointerType === 'touch').length;
       if (activeTouchCount === 0) {
         touchFingerCount = 0;
-        pinchCooldownUntil = 0;
       }
     }, { capture: true, passive: true });
 
