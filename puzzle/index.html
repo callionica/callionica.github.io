@@ -417,11 +417,19 @@
       position: relative;
       margin-top: 0;
       margin-left: 0;
+      background: transparent;
+      border: none;
+      border-radius: 12px;
+      overflow: visible;
+    }
+    .puzzle-mat {
+      position: absolute;
       background: #0b1120;
       border: 1px solid rgba(51, 65, 85, 0.35);
       border-radius: 12px;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.65);
-      overflow: visible;
+      pointer-events: none;
+      z-index: 0;
     }
     .svg-layer {
       position: absolute;
@@ -856,6 +864,7 @@
 
         <!-- The Grid Board -->
         <div id="gridBoard" class="grid-board">
+          <div id="puzzleMat" class="puzzle-mat"></div>
           <svg id="gridLinesSvg" class="svg-layer hidden"></svg>
           <svg id="ghostSvg" class="svg-layer ghost-svg"></svg>
           <div id="piecesLayer" class="pieces-layer"></div>
@@ -1103,6 +1112,7 @@
     const colHeaders = document.getElementById('colHeaders');
     const rowHeaders = document.getElementById('rowHeaders');
     const gridBoard = document.getElementById('gridBoard');
+    const puzzleMat = document.getElementById('puzzleMat');
     const gridLinesSvg = document.getElementById('gridLinesSvg');
     const ghostSvg = document.getElementById('ghostSvg');
     const piecesLayer = document.getElementById('piecesLayer');
@@ -2207,8 +2217,10 @@
       const theme = BACKGROUND_THEMES[key] || BACKGROUND_THEMES.midnight;
       selectedBgKey = key;
       viewport.style.background = theme.viewportBg;
-      gridBoard.style.background = theme.boardBg;
-      gridBoard.style.borderColor = theme.boardBorder;
+      if (puzzleMat) {
+        puzzleMat.style.background = theme.boardBg;
+        puzzleMat.style.borderColor = theme.boardBorder;
+      }
       savePersistedState();
     }
 
@@ -2405,6 +2417,14 @@
       gridBoard.style.height = `${boardH}px`;
       gridFrame.style.width = `${boardW}px`;
       gridFrame.style.height = `${boardH}px`;
+
+      if (puzzleMat) {
+        const matPad = 16;
+        puzzleMat.style.left = `${(-gridBounds.minX) * unitWidth - matPad}px`;
+        puzzleMat.style.top = `${(-gridBounds.minY) * unitHeight - matPad}px`;
+        puzzleMat.style.width = `${gridCols * unitWidth + matPad * 2}px`;
+        puzzleMat.style.height = `${gridRows * unitHeight + matPad * 2}px`;
+      }
 
       gridSizeBadge.classList.add('hidden');
       const preset = GRID_SIZE_PRESETS[selectedGridSizeKey];
