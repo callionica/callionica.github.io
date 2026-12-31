@@ -1150,8 +1150,13 @@
       return piece.units.map(u => ({ x: px + u.dx, y: py + u.dy }));
     }
 
-    function canAutomovePiece(piece) {
-      return Boolean(piece) && Array.isArray(piece.units) && piece.units.length <= AUTOMOVE_MAX_UNITS;
+    function canAutomovePiece(piece, movingPiece = null) {
+      if (!piece || !Array.isArray(piece.units)) return false;
+      if (!movingPiece || !Array.isArray(movingPiece.units)) {
+        return piece.units.length <= AUTOMOVE_MAX_UNITS;
+      }
+      // Immobilize only pieces that are 6 or more units larger than the piece being moved.
+      return (piece.units.length - movingPiece.units.length) < 6;
     }
 
     function hasDuplicateOccupiedCells(pieceList) {
@@ -2245,10 +2250,10 @@
       for (const c of getPieceCells(movingPiece, targetX, targetY)) {
         settledCells.add(cellKey(c.x, c.y));
       }
-
+      // Seed immovable pieces as hard obstacles up front (excluding the piece being moved)
       for (const p of pieces) {
         if (p.id === movingPieceId) continue;
-        if (!canAutomovePiece(p)) {
+        if (!canAutomovePiece(p, movingPiece)) {
           settledPieceIds.add(p.id);
           for (const c of getPieceCells(p)) {
             settledCells.add(cellKey(c.x, c.y));
@@ -2268,7 +2273,7 @@
 
         const colliding = pieces.filter(other => {
           if (settledPieceIds.has(other.id)) return false;
-          if (!canAutomovePiece(other)) return false;
+          if (!canAutomovePiece(other, movingPiece)) return false;
           const otherPos = simPos.get(other.id);
           return getPieceCells(other, otherPos.x, otherPos.y).some(c => anchorCells.has(cellKey(c.x, c.y)));
         });
@@ -2373,7 +2378,7 @@
 
       for (const m of plannedMoves) {
         const piece = pieces.find(p => p.id === m.pieceId);
-        if (!canAutomovePiece(piece)) {
+        if (!canAutomovePiece(piece, movingPiece)) {
           return invalidResult;
         }
       }
@@ -3064,7 +3069,7 @@
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy) || 1;
-        zoomScale = Math.min(3, Math.max(0.5, pinchState.startScale * (dist / pinchState.dist)));
+        zoomScale = Math.min(4, Math.max(0.5, pinchState.startScale * (dist / pinchState.dist)));
         applyZoomScale();
       }
     }, { passive: false });
