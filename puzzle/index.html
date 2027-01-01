@@ -793,6 +793,7 @@
       <label class="size-control" for="gridSizeSelect">
         <span>Size</span>
         <select id="gridSizeSelect" class="size-select font-mono-tech" aria-label="Grid size">
+          <option value="auto">Auto</option>
           <option value="2">2 × 2</option>
           <option value="4">4 × 4</option>
           <option value="8">8 × 8</option>
@@ -1190,7 +1191,35 @@
       setToolbarExpanded(!appHeader.classList.contains('toolbar-expanded'));
     }
 
+    function computeAutoGridDimensions(imageRatio) {
+      const safeRatio = (imageRatio && Number.isFinite(imageRatio) && imageRatio > 0) ? imageRatio : 1;
+      // pieceAspect = (imageW / cols) / (imageH / rows) = imageRatio * (rows / cols) ≈ 16/9
+      const rowsOverCols = AUTO_TARGET_PIECE_ASPECT / safeRatio;
+
+      let cols, rows;
+      if (rowsOverCols >= 1) {
+        // Portrait/square (or mildly landscape): pin cols to ~12, increase rows
+        cols = AUTO_REFERENCE_COUNT;
+        rows = Math.max(1, Math.round(cols * rowsOverCols));
+      } else {
+        // Wide landscape: pin rows to ~12, increase cols
+        rows = AUTO_REFERENCE_COUNT;
+        cols = Math.max(1, Math.round(rows / rowsOverCols));
+      }
+      return { cols, rows };
+    }
+
     function applyGridSizePreset(key) {
+      if (key === 'auto') {
+        selectedGridSizeKey = 'auto';
+        const artKey = getActiveArtworkKey(selectedImageKey);
+        const ratio = imageAspectRatios.get(artKey) || 1;
+        const dims = computeAutoGridDimensions(ratio);
+        gridCols = dims.cols;
+        gridRows = dims.rows;
+        minGridSize = Math.max(gridCols, gridRows);
+        return true;
+      }
       const preset = GRID_SIZE_PRESETS[key];
       if (!preset) return false;
       selectedGridSizeKey = key;
@@ -1812,6 +1841,16 @@
           img.src = url;
         }).then(() => {
           externalImageLoads.delete(url);
+          if (selectedGridSizeKey === 'auto') {
+            const nextDims = computeAutoGridDimensions(imageAspectRatios.get(cacheKey) || 1);
+            if (nextDims.cols !== gridCols || nextDims.rows !== gridRows) {
+              gridCols = nextDims.cols;
+              gridRows = nextDims.rows;
+              minGridSize = Math.max(gridCols, gridRows);
+              initDefaultPieces();
+              return;
+            }
+          }
           const changed = syncUnitDimensionsFromArtwork(getActiveArtworkKey(selectedImageKey));
           if (changed) {
             renderAll();
