@@ -796,10 +796,15 @@
           <option value="2">2 × 2</option>
           <option value="4">4 × 4</option>
           <option value="8">8 × 8</option>
+          <option value="10">10 × 10</option>
+          <option value="12">12 × 12</option>
+          <option value="16">16 × 16</option>
+
           <option value="8x16">8 × 16</option>
           <option value="12x16">12 × 16</option>
+          <option value="16x8">16 × 8</option>
           <option value="16x12">16 × 12</option>
-          <option value="16">16 × 16</option>
+          
         </select>
       </label>
 
@@ -984,11 +989,16 @@
       '2': { cols: 2, rows: 2, label: '2×2' },
       '4': { cols: 4, rows: 4, label: '4×4' },
       '8': { cols: 8, rows: 8, label: '8×8' },
+      '10': { cols: 10, rows: 10, label: '10×10' },
+      '12': { cols: 12, rows: 12, label: '12×12' },
+      '16': { cols: 16, rows: 16, label: '16×16' },
+
       '8x16': { cols: 8, rows: 16, label: '8×16' },
-      '12x12': { cols: 12, rows: 12, label: '12×12' },
       '12x16': { cols: 12, rows: 16, label: '12×16' },
+  
+      '16x8': { cols: 16, rows: 8, label: '16×8' },
       '16x12': { cols: 16, rows: 12, label: '16×12' },
-      '16': { cols: 16, rows: 16, label: '16×16' }
+      
     };
     const STORAGE_KEY = 'infinite_peace_automove_state_v1';
     let selectedGridSizeKey = '16';
