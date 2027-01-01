@@ -1199,12 +1199,12 @@
       const rowsOverCols = AUTO_TARGET_PIECE_ASPECT / safeRatio;
 
       let cols, rows;
-      if (rowsOverCols >= 1) {
-        // Portrait/square (or mildly landscape): pin cols to ~12, increase rows
+      if (rowsOverCols <= 1) {
+        // Portrait/square (or mildly landscape): pin cols to ~12, decrease rows
         cols = AUTO_REFERENCE_COUNT;
         rows = Math.max(1, Math.round(cols * rowsOverCols));
       } else {
-        // Wide landscape: pin rows to ~12, increase cols
+        // Wide landscape: pin rows to ~12, decrease cols
         rows = AUTO_REFERENCE_COUNT;
         cols = Math.max(1, Math.round(rows / rowsOverCols));
       }
