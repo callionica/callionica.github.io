@@ -2500,7 +2500,7 @@
       return `border-style: solid; border-color: ${borderColor}; border-width: ${bt}px ${br}px ${bb}px ${bl}px;`;
     }
 
-    function renderPieces() {
+function renderPieces() {
       const existingEls = new Map();
       for (const el of piecesLayer.querySelectorAll('[data-piece-id]')) {
         existingEls.set(Number(el.dataset.pieceId), el);
@@ -2561,6 +2561,36 @@
         const artForSize = getArtworkCanvas(activeArtKeyForSize);
         const pColsForSize = Math.max(1, Number(p.gridCols) || gridCols);
         const pRowsForSize = Math.max(1, Number(p.gridRows) || gridRows);
+
+        const isCompletedSinglePiece =
+          pieces.length === 1 && p.units.length === pColsForSize * pRowsForSize;
+
+        if (isCompletedSinglePiece) {
+          const fullW = Math.round(pColsForSize * unitWidth);
+          const fullH = Math.round(pRowsForSize * unitHeight);
+          const borderColor = resolvePieceBorderColor(activeArtKeyForSize, isDragging, isSelected);
+          const canvasW = Math.max(1, Math.min(2048, artForSize.width || 1024));
+          const canvasH = Math.max(1, Math.min(2048, artForSize.height || 1024));
+
+          el.innerHTML = `
+            <div class="piece-unit"
+                 data-image-key="${activeArtKeyForSize}"
+                 style="left:0px; top:0px; width:${fullW}px; height:${fullH}px; background:${p.color}; border-radius:0; border: 1px solid ${borderColor}; overflow:hidden;">
+              <canvas class="piece-unit-canvas" width="${canvasW}" height="${canvasH}" style="width:${fullW}px; height:${fullH}px;image-rendering:high-quality;"></canvas>
+            </div>
+          `;
+
+          const canvas = el.querySelector('canvas');
+          if (canvas) {
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(artForSize, 0, 0, artForSize.width, artForSize.height, 0, 0, canvas.width, canvas.height);
+          }
+          continue;
+        }
+
         const maxSliceDim = 2048;
         const canvasW = Math.max(1, Math.min(maxSliceDim, Math.round((artForSize.width || 1024) / pColsForSize)));
         const canvasH = Math.max(1, Math.min(maxSliceDim, Math.round((artForSize.height || 1024) / pRowsForSize)));
