@@ -2853,6 +2853,10 @@ function renderPieces() {
 
       if (isComplete && !puzzleSolved) {
         puzzleSolved = true;
+        
+        onlyPiece.x = 0;
+        onlyPiece.y = 0;
+        
         playSuccessChord();
         showToast('Complete — infinite peace');
       }
