@@ -3311,11 +3311,17 @@ function renderPieces() {
       const nextKey = e.target.value;
       if (!applyGridSizePreset(nextKey)) return;
       initDefaultPieces();
-      showToast(`Board reset: ${GRID_SIZE_PRESETS[nextKey].label}`);
+      const label = nextKey === 'auto'
+        ? `Auto (${gridCols}×${gridRows})`
+        : GRID_SIZE_PRESETS[nextKey].label;
+      showToast(`Board reset: ${label}`);
     });
     imageSelect.addEventListener('change', (e) => {
       selectedImageKey = e.target.value;
       const entry = getActivePuzzleEntry(selectedImageKey);
+      if (selectedGridSizeKey === 'auto') {
+        applyGridSizePreset('auto');
+      }
       initDefaultPieces();
       showToast(entry && entry.description ? `${entry.name} — ${entry.description}` : `Image: ${imageSelect.options[imageSelect.selectedIndex].text}`);
     });
