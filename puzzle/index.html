@@ -1083,7 +1083,9 @@
       black: { label: 'Black', color: 'rgba(2, 6, 23, 0.92)' }
     };
 
+    /** All the piecess in the puzzle **/
     let pieces = [];
+
     let nextPieceId = 1;
     let selectedPieceId = null;
     let gridBounds = { minX: 0, maxX: 9, minY: 0, maxY: 9 };
@@ -1181,12 +1183,20 @@
     }
 
     function canAutomovePiece(piece, movingPiece = null) {
+      // If it's not a piece, it cant be moved
       if (!piece || !Array.isArray(piece.units)) return false;
+
+      // If we don't have a moving piece to compare against, we'll just say large pieces can't be moved
       if (!movingPiece || !Array.isArray(movingPiece.units)) {
         return piece.units.length <= AUTOMOVE_MAX_UNITS;
       }
-      // Immobilize only pieces that are 6 or more units larger than the piece being moved.
-      return (piece.units.length - movingPiece.units.length) < 6;
+
+      // Immobilize pieces that are 6 or more units larger than the piece being moved.
+      if ((piece.units.length - movingPiece.units.length) > 6) {
+        return false;
+      }
+
+      return true;
     }
 
     function hasDuplicateOccupiedCells(pieceList) {
@@ -2272,9 +2282,11 @@
 
       const settledCells = new Set();
       const settledPieceIds = new Set([movingPieceId]);
+
       for (const c of getPieceCells(movingPiece, targetX, targetY)) {
         settledCells.add(cellKey(c.x, c.y));
       }
+
       for (const p of pieces) {
         if (p.id === movingPieceId) continue;
         if (!canAutomovePiece(p, movingPiece)) {
@@ -2282,6 +2294,20 @@
           for (const c of getPieceCells(p)) {
             settledCells.add(cellKey(c.x, c.y));
           }
+        }
+      }
+
+      const anchoredNeighbor = findFirstClockwiseCoalescingNeighbor(
+        movingPiece,
+        targetX,
+        targetY,
+        movingDestCells
+      );
+
+      if (anchoredNeighbor && !settledPieceIds.has(anchoredNeighbor.id)) {
+        settledPieceIds.add(anchoredNeighbor.id);
+        for (const c of getPieceCells(anchoredNeighbor)) {
+          settledCells.add(cellKey(c.x, c.y));
         }
       }
 
@@ -2297,7 +2323,8 @@
 
         const colliding = pieces.filter(other => {
           if (settledPieceIds.has(other.id)) return false;
-          if (!canAutomovePiece(other, movingPiece)) return false;
+          // Don't need this because, it's already in settledPieceIds
+          // if (!canAutomovePiece(other, movingPiece)) return false;
           const otherPos = simPos.get(other.id);
           return getPieceCells(other, otherPos.x, otherPos.y).some(c => anchorCells.has(cellKey(c.x, c.y)));
         });
@@ -2402,6 +2429,7 @@
 
       for (const m of plannedMoves) {
         const piece = pieces.find(p => p.id === m.pieceId);
+        // This would be very unexpected
         if (!canAutomovePiece(piece, movingPiece)) {
           return invalidResult;
         }
@@ -2587,6 +2615,85 @@
         }
       }
     }
+
+      function canPiecesCoalesceAt(base, baseX, baseY, neighbor, neighborX, neighborY) {
+        const sameCols = (neighbor.gridCols || gridCols) === (base.gridCols || gridCols);
+        const sameRows = (neighbor.gridRows || gridRows) === (base.gridRows || gridRows);
+        if (neighbor.imageKey !== base.imageKey || !sameCols || !sameRows) return false;
+
+        const baseCellMap = new Map();
+        for (const bu of base.units) {
+          baseCellMap.set(cellKey(baseX + bu.dx, baseY + bu.dy), bu);
+        }
+
+        const neighborDirs = [
+          { dx: 1, dy: 0 },
+          { dx: -1, dy: 0 },
+          { dx: 0, dy: 1 },
+          { dx: 0, dy: -1 }
+        ];
+
+        let touches = 0;
+        for (const nu of neighbor.units) {
+          const nx = neighborX + nu.dx;
+          const ny = neighborY + nu.dy;
+          const nSrcX = nu.srcX ?? neighbor.srcX;
+          const nSrcY = nu.srcY ?? neighbor.srcY;
+
+          for (const dir of neighborDirs) {
+            const bu = baseCellMap.get(cellKey(nx + dir.dx, ny + dir.dy));
+            if (!bu) continue;
+            touches++;
+            const bSrcX = bu.srcX ?? base.srcX;
+            const bSrcY = bu.srcY ?? base.srcY;
+            if (bSrcX !== nSrcX + dir.dx || bSrcY !== nSrcY + dir.dy) {
+              return false;
+            }
+          }
+        }
+
+        return touches > 0;
+      }
+
+      function findFirstClockwiseCoalescingNeighbor(movingPiece, targetX, targetY, movingDestCells) {
+        const destCells = getPieceCells(movingPiece, targetX, targetY);
+        const minX = Math.min(...destCells.map(c => c.x));
+        const maxX = Math.max(...destCells.map(c => c.x));
+        const minY = Math.min(...destCells.map(c => c.y));
+        const maxY = Math.max(...destCells.map(c => c.y));
+
+        // Build lookup of pieces that are NOT under the moved piece destination
+        const cellToPiece = new Map();
+        for (const p of pieces) {
+          if (p.id === movingPiece.id) continue;
+          const cells = getPieceCells(p);
+          if (cells.some(c => movingDestCells.has(cellKey(c.x, c.y)))) continue;
+          for (const c of cells) {
+            cellToPiece.set(cellKey(c.x, c.y), p);
+          }
+        }
+
+        // Clockwise perimeter starting at 12 o'clock (top edge, left→right,
+        // right edge, top→bottom, bottom edge, right→left, left edge, bottom→top)
+        const perimeter = [];
+        for (let x = minX; x <= maxX; x++) perimeter.push({ x, y: minY - 1 });
+        for (let y = minY; y <= maxY; y++) perimeter.push({ x: maxX + 1, y });
+        for (let x = maxX; x >= minX; x--) perimeter.push({ x, y: maxY + 1 });
+        for (let y = maxY; y >= minY; y--) perimeter.push({ x: minX - 1, y });
+
+        const checked = new Set();
+        for (const cell of perimeter) {
+          const candidate = cellToPiece.get(cellKey(cell.x, cell.y));
+          if (!candidate || checked.has(candidate.id)) continue;
+          checked.add(candidate.id);
+
+          if (canPiecesCoalesceAt(movingPiece, targetX, targetY, candidate, candidate.x, candidate.y)) {
+            return candidate;
+          }
+        }
+
+        return null;
+      }
 
     function coalesceBoard() {
       let mergedCount = 0;
