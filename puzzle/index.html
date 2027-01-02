@@ -1214,11 +1214,11 @@
       if (rowsOverCols <= 1) {
         // Portrait/square (or mildly landscape): pin cols to ~12, decrease rows
         cols = AUTO_REFERENCE_COUNT;
-        rows = Math.max(1, Math.round(cols * rowsOverCols));
+        rows = Math.max(1, Math.floor(cols * rowsOverCols));
       } else {
         // Wide landscape: pin rows to ~12, decrease cols
         rows = AUTO_REFERENCE_COUNT;
-        cols = Math.max(1, Math.round(rows / rowsOverCols));
+        cols = Math.max(1, Math.floor(rows / rowsOverCols));
       }
       return { cols, rows };
     }
@@ -2627,8 +2627,8 @@ function renderPieces() {
           px = (renderX - gridBounds.minX) * unitWidth;
           py = (renderY - gridBounds.minY) * unitHeight;
         }
-        px = Math.round(px);
-        py = Math.round(py);
+        px = Math.floor(px);
+        py = Math.floor(py);
         el.style.setProperty('--piece-x', `${px}px`);
         el.style.setProperty('--piece-y', `${py}px`);
         const transformVal = `translate3d(${px}px, ${py}px, 0)`;
@@ -2645,8 +2645,8 @@ function renderPieces() {
           pieces.length === 1 && p.units.length === pColsForSize * pRowsForSize;
 
         if (isCompletedSinglePiece) {
-          const fullW = Math.round(pColsForSize * unitWidth);
-          const fullH = Math.round(pRowsForSize * unitHeight);
+          const fullW = Math.floor(pColsForSize * unitWidth);
+          const fullH = Math.floor(pRowsForSize * unitHeight);
           const borderColor = resolvePieceBorderColor(activeArtKeyForSize, isDragging, isSelected);
           const canvasW = Math.max(1, Math.min(2048, artForSize.width || 1024));
           const canvasH = Math.max(1, Math.min(2048, artForSize.height || 1024));
@@ -2671,8 +2671,8 @@ function renderPieces() {
         }
 
         const maxSliceDim = 2048;
-        const canvasW = Math.max(1, Math.min(maxSliceDim, Math.round((artForSize.width || 1024) / pColsForSize)));
-        const canvasH = Math.max(1, Math.min(maxSliceDim, Math.round((artForSize.height || 1024) / pRowsForSize)));
+        const canvasW = Math.max(1, Math.min(maxSliceDim, Math.floor((artForSize.width || 1024) / pColsForSize)));
+        const canvasH = Math.max(1, Math.min(maxSliceDim, Math.floor((artForSize.height || 1024) / pRowsForSize)));
 
         let innerHTML = '';
         for (const u of p.units) {
